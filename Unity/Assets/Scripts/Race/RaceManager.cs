@@ -175,6 +175,10 @@ namespace F1Racing.Race
         public float PracticeTimeLeft => Session == SessionMode.Practice && Phase == RacePhase.Racing ? Mathf.Max(0f, WeekendFlow.PracticeLengthS - RaceTime) : float.NaN;
         /// <summary>Qualifying: the AI lap times the player's lap is classified against (preset at session start).</summary>
         public IReadOnlyList<QualifyingEntry> PresetAiTimes => _presetAi;
+        /// <summary>Qualifying: seconds left on the 3-2-1 countdown (0 once the player is released).</summary>
+        public float QualiCountdownS => Session == SessionMode.Qualifying && Phase == RacePhase.Racing ? Mathf.Max(0f, -RaceTime) : 0f;
+        /// <summary>Qualifying: the player has crossed the line and the timed lap is running.</summary>
+        public bool QualiFlying { get; private set; }
         public IReadOnlyList<RaceEntry> Standings => _order;
         public RaceEntry Player { get; private set; }
         public float RaceTime => Phase == RacePhase.Racing || Phase == RacePhase.Finished ? (float)(Time.timeAsDouble - _startTime) : 0f;
@@ -219,6 +223,8 @@ namespace F1Racing.Race
         private readonly List<(RaceEntry entry, float crossTime)> _zoneCrossings = new List<(RaceEntry, float)>(24);
         private float _prevRulesTime;
         private List<QualifyingEntry> _presetAi = new List<QualifyingEntry>();
+        private const float QualiCountdownLengthS = 3f;
+        private bool _qualiReleased;
         private const float QualiTrafficAheadM = 40f;
         private bool _qualiTraffic;
 
@@ -347,8 +353,9 @@ namespace F1Racing.Race
         }
 
         /// <summary>
-        /// Qualifying (architecture A6), solo: the player runs alone, an out-lap then one timed flying lap. The AI times are
-        /// preset now from the AI pace model at the locked difficulty (WeekendFlow.PresetAiTimes), before the player drives.
+        /// Qualifying (architecture A6), solo: the player starts on the straight before the line, a 3-2-1 countdown releases
+        /// them, and one flying lap is timed from the line. The AI times are preset now from the AI pace model at the locked
+        /// difficulty (WeekendFlow.PresetAiTimes), before the player drives.
         /// </summary>
         private void StartQualifying()
         {
@@ -359,13 +366,51 @@ namespace F1Racing.Race
             _log.Event($"qualifying: player alone vs {_presetAi.Count} preset AI times, difficulty {_policy.AcceptedDifficulty:F2} (locked={_policy.CompetitiveLockActive})");
             foreach (QualifyingEntry q in _presetAi) _log.Event($"  preset {q.Name}: {RaceStandings.FormatTime(q.LapS)}");
             Phase = RacePhase.Racing;
-            _startTime = Time.timeAsDouble;
+            _startTime = Time.timeAsDouble + QualiCountdownLengthS; // RaceTime < 0 during the countdown; cars stay held
             foreach (RaceEntry e in _entries)
+                if (e.IsHuman) PlaceForFlyingLap(e.Car);
+        }
+
+        /// <summary>
+        /// Start of the qualifying run-up: at least RunUpM before the line, moved further back out of any bend (radius under
+        /// 300 m) so the car starts on a straight, up to 30% of a lap. Long enough to cross the line at speed, like the AI's
+        /// flying laps that the preset times come from. The run-up is not timed.
+        /// </summary>
+        private void PlaceForFlyingLap(F1CarController car)
+        {
+            const float RunUpM = 350f;
+            CatmullRomSpline spline = car.trackReference.Spline;
+            float line = F1TrackGenerator.StartLineDistance, back = RunUpM;
+            while (back < _lapLength * 0.3f && Mathf.Abs(spline.GetSampleAtDistance(Mathf.Repeat(line - back, _lapLength)).SignedCurvature) >= 1f / 300f)
+                back += 5f;
+            var sample = spline.GetSampleAtDistance(Mathf.Repeat(line - back, _lapLength));
+            Vector3 pos = sample.Position + Vector3.up * 0.65f;
+            Quaternion rot = Quaternion.LookRotation(sample.Tangent, Vector3.up);
+            var rb = car.GetComponent<Rigidbody>();
+            rb.linearVelocity = rb.angularVelocity = Vector3.zero;
+            rb.position = pos;
+            rb.rotation = rot;
+            car.transform.SetPositionAndRotation(pos, rot);
+            _log.Event($"qualifying run-up: {back:F0} m before the line");
+        }
+
+        /// <summary>Qualifying: release after the countdown; the timed lap starts at the first forward line crossing.</summary>
+        private void UpdateQualifyingRun()
+        {
+            if (!_qualiReleased && RaceTime >= 0f)
             {
-                e.LapStartTime = 0f;
-                if (!e.IsHuman) continue;
-                e.Car.Command = default;
-                e.Car.ExternalControl = false;
+                _qualiReleased = true;
+                foreach (RaceEntry e in _entries)
+                    if (e.IsHuman) { e.Car.Command = default; e.Car.ExternalControl = false; }
+            }
+            // The run-up starts in the last 30% of the lap, so the lap distance dropping below half means the line was crossed.
+            if (_qualiReleased && !QualiFlying && Player != null && Player.Progress.LapDistance < _lapLength * 0.5f)
+            {
+                QualiFlying = true;
+                Player.LapStartTime = RaceTime;
+                Player.CurrentLapValid = true; // run-up track limits don't touch the timed lap
+                Player.TrafficThisLap = false;
+                _log.Event($"flying lap started at {RaceTime:F2} s");
             }
         }
 
@@ -705,7 +750,8 @@ namespace F1Racing.Race
                 EndPractice(clockExpired: true);
             if (Phase == RacePhase.Racing && Session == SessionMode.Qualifying)
             {
-                if (AllFinished() || RaceTime > WeekendFlow.QualifyingLaps * WeekendFlow.TrackRefLapS * 2f)
+                UpdateQualifyingRun();
+                if (AllFinished() || RaceTime > WeekendFlow.TrackRefLapS * 3f)
                 {
                     EndQualifying();
                     return;

@@ -76,7 +76,7 @@ namespace F1Racing.UI
             switch (_race.Phase)
             {
                 case RacePhase.Menu: DrawMenu(); break;
-                case RacePhase.Countdown: DrawLights(); DrawTower(); break;
+                case RacePhase.Countdown: DrawTower(); break; // start lights: the 3D gantry only (TrackFlagController)
                 case RacePhase.Racing: DrawRace(); break;
                 case RacePhase.Finished: DrawRace(); DrawResults(); break;
             }
@@ -277,27 +277,6 @@ namespace F1Racing.UI
             }
             GUI.Label(new Rect(b.x, y, b.width, 60f),
                 "These options apply to Quick Race. A race weekend always runs in competitive mode with the challenge you confirm before qualifying.", T.Small);
-        }
-
-        // ---------------- Start lights ----------------
-
-        private void DrawLights()
-        {
-            const float d = 40f, gap = 22f;
-            float w = 5 * d + 4 * gap + 48f, h = 2 * d + 46f;
-            Rect r = new Rect((Screen.width - w) * 0.5f, 40f, w, h);
-            T.Fill(r, new Color(0.02f, 0.02f, 0.025f, 0.95f));
-            T.Fill(new Rect(r.x, r.y + h * 0.5f - 3f, w, 6f), new Color(0.12f, 0.12f, 0.14f, 1f));
-            Color prev = GUI.color;
-            for (int i = 0; i < 5; i++)
-            {
-                float cx = r.x + 24f + i * (d + gap);
-                GUI.color = new Color(0.16f, 0.04f, 0.04f);
-                GUI.DrawTexture(new Rect(cx, r.y + 14f, d, d), T.Disc);
-                GUI.color = i < _race.LightsOn ? new Color(1f, 0.06f, 0.03f) : new Color(0.16f, 0.04f, 0.04f);
-                GUI.DrawTexture(new Rect(cx, r.y + 18f + d, d, d), T.Disc);
-            }
-            GUI.color = prev;
         }
 
         // ---------------- Racing ----------------
@@ -618,7 +597,7 @@ namespace F1Racing.UI
                 case WeekendStage.QualifyingActive:
                     GUI.Label(new Rect(body.x, body.y, body.width, 34f), "QUALIFYING", T.H2);
                     GUI.Label(new Rect(body.x, body.y + 44f, body.width, 24f), $"Challenge locked: {DifficultyLabel(wk.Policy.AcceptedDifficulty)}", T.Body);
-                    GUI.Label(new Rect(body.x, body.y + 70f, body.width, 40f), "You run alone: an out-lap, then one flying lap. The AI times are already set by the AI pace model at this challenge; your lap decides where you slot in.", T.Small);
+                    GUI.Label(new Rect(body.x, body.y + 70f, body.width, 40f), "You run alone: a short run-up, then one flying lap timed from the line. The AI times are already set by the AI pace model at this challenge; your lap decides where you slot in.", T.Small);
                     if (GUI.Button(new Rect(body.x, body.y + 124f, 360f, 56f), "START QUALIFYING", T.Primary)) { WeekendFlow.Mode = SessionMode.Qualifying; Go(); }
                     break;
                 case WeekendStage.QualifyingReview: DrawQualifyingReview(body, wk); break;
@@ -808,18 +787,25 @@ namespace F1Racing.UI
                 T.Fill(row, r.me ? new Color(T.Accent.r, T.Accent.g, T.Accent.b, 0.4f) : i % 2 == 0 ? T.Row : Color.clear);
                 bool hasLap = !float.IsInfinity(r.lap);
                 string state = hasLap ? RaceStandings.FormatTime(r.lap)
-                    : p.LapTimes.Count >= ql ? "deleted" : p.Progress.Laps == 0 ? "out lap" : "flying lap";
+                    : p.LapTimes.Count >= ql ? "deleted" : _race.QualiFlying ? "flying lap" : "run-up";
                 T.Fill(new Rect(row.x, row.y, 26f, row.height), T.BgLight);
                 T.Label(new Rect(row.x, row.y, 26f, row.height), hasLap ? (i + 1).ToString() : "-", T.BodyCenter, hasLap ? T.PositionColor(i + 1) : T.Muted);
                 GUI.Label(new Rect(row.x + 34f, row.y, 160f, row.height), r.name, T.Body);
                 T.Label(new Rect(row.x + 190f, row.y, row.width - 196f, row.height), state, T.BodyRight, hasLap ? (i == 0 ? T.Purple : T.Text) : T.Muted);
             }
 
-            string head = p.Finished ? "RUN COMPLETE" : p.Progress.Laps == 0 ? "OUT LAP" : "FLYING LAP";
-            float current = p.Finished ? float.NaN : _race.RaceTime - p.LapStartTime;
+            string head = p.Finished ? "RUN COMPLETE" : _race.QualiFlying ? "FLYING LAP" : "RUN-UP";
+            float current = p.Finished || !_race.QualiFlying ? float.NaN : _race.RaceTime - p.LapStartTime;
             float last = p.LapTimes.Count > 0 ? p.LapTimes[p.LapTimes.Count - 1] : float.NaN;
             DrawTimingBox("Q", timed ? $"P{pos}" : "no time yet", head, current, last, p.BestLap, timed && pos == 1);
             DrawRuleStatus();
+            if (_race.Phase == RacePhase.Racing && _race.RaceTime < 1f) // 3-2-1, then GO for a second
+            {
+                float left = _race.QualiCountdownS;
+                Rect r = new Rect((Screen.width - 220f) * 0.5f, 120f, 220f, 96f);
+                T.Fill(r, left > 0f ? T.Bg : T.Green);
+                GUI.Label(r, left > 0f ? Mathf.CeilToInt(left).ToString() : "GO", new GUIStyle(T.H1) { alignment = TextAnchor.MiddleCenter });
+            }
 
             if (_race.Phase == RacePhase.Finished)
             {

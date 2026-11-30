@@ -37,8 +37,8 @@ namespace F1Racing.Race
         public static float TrackRefLapS => Wk != null ? Wk.TrackRefLapS : TrackLayouts.Get(RaceSettings.Track).RefLapS;
         /// <summary>Practice ends on its own after this (status Completed); the player can end it earlier (EndedEarly). Provisional.</summary>
         public const float PracticeLengthS = 900f;
-        /// <summary>Qualifying: the player runs alone, an out-lap then one timed lap.</summary>
-        public const int QualifyingLaps = 2;
+        /// <summary>Qualifying: the player runs alone, a run-up on the straight then one timed flying lap.</summary>
+        public const int QualifyingLaps = 1;
 
         public static WeekendSessionController Wk { get; private set; }
         public static SessionMode Mode = SessionMode.QuickRace;
