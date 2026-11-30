@@ -618,7 +618,7 @@ namespace F1Racing.UI
                 case WeekendStage.QualifyingActive:
                     GUI.Label(new Rect(body.x, body.y, body.width, 34f), "QUALIFYING", T.H2);
                     GUI.Label(new Rect(body.x, body.y + 44f, body.width, 24f), $"Challenge locked: {DifficultyLabel(wk.Policy.AcceptedDifficulty)}", T.Body);
-                    GUI.Label(new Rect(body.x, body.y + 70f, body.width, 40f), "Cars leave the grid 4 s apart. You get an out-lap and one flying lap; that lap sets your grid slot.", T.Small);
+                    GUI.Label(new Rect(body.x, body.y + 70f, body.width, 40f), "You run alone: an out-lap, then one flying lap. The AI times are already set by the AI pace model at this challenge; your lap decides where you slot in.", T.Small);
                     if (GUI.Button(new Rect(body.x, body.y + 124f, 360f, 56f), "START QUALIFYING", T.Primary)) { WeekendFlow.Mode = SessionMode.Qualifying; Go(); }
                     break;
                 case WeekendStage.QualifyingReview: DrawQualifyingReview(body, wk); break;
@@ -783,45 +783,43 @@ namespace F1Racing.UI
             if (GUI.Button(new Rect(bar.x + 10f, bar.y + 54f, 250f, 30f), "SKIP REMAINING PRACTICE", T.Chip) && _race.SkipRemainingPractice()) Go();
         }
 
-        /// <summary>Qualifying HUD: live classification by flying-lap time, the player's run state, then the result.</summary>
+        /// <summary>Qualifying HUD: the preset AI times with the player's flying lap slotted in, the run state, then the result.</summary>
         private void DrawQualifying()
         {
             RaceEntry p = _race.Player;
-            var cls = new List<RaceEntry>(_race.ReleaseOrder);
-            float Lap2(RaceEntry e) => e.LapTimes.Count >= WeekendFlow.QualifyingLaps && e.LapValid[WeekendFlow.QualifyingLaps - 1] ? e.LapTimes[WeekendFlow.QualifyingLaps - 1] : float.PositiveInfinity;
-            cls.Sort((a, c) => Lap2(a).CompareTo(Lap2(c)));
+            if (p == null) return;
+            const int ql = WeekendFlow.QualifyingLaps;
+            float myLap = p.LapTimes.Count >= ql && p.LapValid[ql - 1] ? p.LapTimes[ql - 1] : float.PositiveInfinity;
+            bool timed = !float.IsInfinity(myLap);
+            var cls = new List<(string name, float lap, bool me)>();
+            foreach (QualifyingEntry q in _race.PresetAiTimes) cls.Add((q.Name, q.LapS, false));
+            cls.Add(("YOU", myLap, true));
+            cls.Sort((a, c) => a.lap != c.lap ? a.lap.CompareTo(c.lap) : a.me.CompareTo(c.me)); // a tie goes to the preset time
+            int pos = cls.FindIndex(r => r.me) + 1;
 
-            float rowH = cls.Count > 12 ? 19f : 24f; const float w = 282f;
+            float rowH = cls.Count > 12 ? 19f : 24f; const float w = 300f;
             Rect t = new Rect(16f, 16f, w, 40f + rowH * cls.Count);
             T.Fill(t, T.Bg);
             T.HeaderTab(new Rect(t.x, t.y, w - 6f, 32f), "QUALIFYING");
             for (int i = 0; i < cls.Count; i++)
             {
-                RaceEntry e = cls[i];
+                var r = cls[i];
                 Rect row = new Rect(t.x + 4f, t.y + 38f + i * rowH, w - 8f, rowH - 1f);
-                T.Fill(row, e == p ? new Color(T.Accent.r, T.Accent.g, T.Accent.b, 0.4f) : i % 2 == 0 ? T.Row : Color.clear);
-                float lt = Lap2(e);
-                bool timed = !float.IsInfinity(lt);
-                string state = timed ? RaceStandings.FormatTime(lt)
-                    : e.LapTimes.Count >= WeekendFlow.QualifyingLaps ? "deleted"
-                    : _race.RaceTime < e.ReactionS ? "in garage" : e.Progress.Laps == 0 ? "out lap" : "flying lap";
+                T.Fill(row, r.me ? new Color(T.Accent.r, T.Accent.g, T.Accent.b, 0.4f) : i % 2 == 0 ? T.Row : Color.clear);
+                bool hasLap = !float.IsInfinity(r.lap);
+                string state = hasLap ? RaceStandings.FormatTime(r.lap)
+                    : p.LapTimes.Count >= ql ? "deleted" : p.Progress.Laps == 0 ? "out lap" : "flying lap";
                 T.Fill(new Rect(row.x, row.y, 26f, row.height), T.BgLight);
-                T.Label(new Rect(row.x, row.y, 26f, row.height), timed ? (i + 1).ToString() : "-", T.BodyCenter, timed ? T.PositionColor(i + 1) : T.Muted);
-                GUI.Label(new Rect(row.x + 34f, row.y, 120f, row.height), e.TowerLabel, T.Body);
-                T.Label(new Rect(row.x + 150f, row.y, row.width - 156f, row.height), state, T.BodyRight, timed ? (i == 0 ? T.Purple : T.Text) : T.Muted);
+                T.Label(new Rect(row.x, row.y, 26f, row.height), hasLap ? (i + 1).ToString() : "-", T.BodyCenter, hasLap ? T.PositionColor(i + 1) : T.Muted);
+                GUI.Label(new Rect(row.x + 34f, row.y, 160f, row.height), r.name, T.Body);
+                T.Label(new Rect(row.x + 190f, row.y, row.width - 196f, row.height), state, T.BodyRight, hasLap ? (i == 0 ? T.Purple : T.Text) : T.Muted);
             }
 
-            if (p != null)
-            {
-                string head = _race.RaceTime < p.ReactionS ? $"LEAVE THE GRID IN {Mathf.CeilToInt(p.ReactionS - _race.RaceTime)} s"
-                    : p.Finished ? "RUN COMPLETE" : p.Progress.Laps == 0 ? "OUT LAP" : "FLYING LAP";
-                float current = p.Finished || _race.RaceTime < p.ReactionS ? float.NaN : _race.RaceTime - p.LapStartTime;
-                float last = p.LapTimes.Count > 0 ? p.LapTimes[p.LapTimes.Count - 1] : float.NaN;
-                bool timed = !float.IsInfinity(Lap2(p));
-                int pos = cls.IndexOf(p) + 1;
-                DrawTimingBox("Q", timed ? $"P{pos}" : "no time yet", head, current, last, p.BestLap, timed && pos == 1);
-                DrawRuleStatus();
-            }
+            string head = p.Finished ? "RUN COMPLETE" : p.Progress.Laps == 0 ? "OUT LAP" : "FLYING LAP";
+            float current = p.Finished ? float.NaN : _race.RaceTime - p.LapStartTime;
+            float last = p.LapTimes.Count > 0 ? p.LapTimes[p.LapTimes.Count - 1] : float.NaN;
+            DrawTimingBox("Q", timed ? $"P{pos}" : "no time yet", head, current, last, p.BestLap, timed && pos == 1);
+            DrawRuleStatus();
 
             if (_race.Phase == RacePhase.Finished)
             {

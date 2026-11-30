@@ -33,7 +33,7 @@ namespace F1Racing.AI
         // Official 2026 F1 22-driver, 11-team grid: name, skill offset (delta_i), aggression, team livery,
         // v1.2 driving style (lateBraking, defending, patience), FIA 3-letter code, car number, team, helmet accent.
         // Shared physics for every car; skillOffset & style only shape pace targets and tactical risk/branch weights.
-        public OpponentIdentity[] identities =
+        public static readonly OpponentIdentity[] Roster =
         {
             // Front-runners: Red Bull, McLaren, Ferrari, Mercedes
             new OpponentIdentity("Max Verstappen",    0.080f, 0.92f, RedBullNavy,     0.95f, 0.92f, 0.35f, "VER",  3, "Red Bull Racing", new Color(1.00f, 0.32f, 0.00f)),
@@ -65,6 +65,9 @@ namespace F1Racing.AI
             new OpponentIdentity("Valtteri Bottas",   -0.014f, 0.44f, CadillacBlack,  0.58f, 0.64f, 0.82f, "BOT", 77, "Cadillac",        new Color(0.00f, 0.69f, 1.00f)),
             new OpponentIdentity("Arvid Lindblad",    -0.016f, 0.78f, RacingBullsBlue,0.76f, 0.52f, 0.38f, "LIN", 41, "Racing Bulls",    new Color(1.00f, 1.00f, 1.00f)),
         };
+
+        /// <summary>Per-grid copy (OpponentIdentity is a struct), so one grid can't change the shared roster.</summary>
+        public OpponentIdentity[] identities = (OpponentIdentity[])Roster.Clone();
 
         private const int RecentLapCount = 20;
         private readonly List<AIDriver> _drivers = new List<AIDriver>();

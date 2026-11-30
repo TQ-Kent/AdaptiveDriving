@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using F1Racing.AI;
 using F1Racing.AI.Adaptation;
+using F1Racing.AI.Driving;
 using F1Racing.AI.Models;
 using F1Racing.Policy;
 using F1Racing.Track;
@@ -35,8 +37,7 @@ namespace F1Racing.Race
         public static float TrackRefLapS => Wk != null ? Wk.TrackRefLapS : TrackLayouts.Get(RaceSettings.Track).RefLapS;
         /// <summary>Practice ends on its own after this (status Completed); the player can end it earlier (EndedEarly). Provisional.</summary>
         public const float PracticeLengthS = 900f;
-        /// <summary>Qualifying: cars leave the grid this far apart, then run an out-lap and one timed lap.</summary>
-        public const float QualifyingReleaseGapS = 4f;
+        /// <summary>Qualifying: the player runs alone, an out-lap then one timed lap.</summary>
         public const int QualifyingLaps = 2;
 
         public static WeekendSessionController Wk { get; private set; }
@@ -162,6 +163,37 @@ namespace F1Racing.Race
             foreach (var t in timed) grid.Add(t.e);
             grid.AddRange(rest);
             return grid;
+        }
+
+        /// <summary>
+        /// Qualifying AI times, preset before the player's run (A6 solo qualifying). Each driver's lap is the M02 clean-air
+        /// expected lap at their effective difficulty (locked session difficulty + identity offset, as on track), plus a
+        /// seeded spread of their lap std. Depends only on these arguments, never on the player's lap, so the grid is fair
+        /// and a repeat of the same weekend gets the same times. Uncalibrated tracks use M02's labelled fallback curve.
+        /// </summary>
+        public static List<QualifyingEntry> PresetAiTimes(string weekendId, string trackId, float refLapS, float lockedDifficulty, int count)
+        {
+            OpponentIdentity[] field = PaceProfileMapper.RelativeToBest(AIGrid.Roster, count);
+            var result = new List<QualifyingEntry>(field.Length);
+            foreach (OpponentIdentity id in field)
+            {
+                CalibratedAIPaceModel.QueryResult q = ModelRegistry.CalibratedAIPace.Predict(trackId, PaceProfileMapper.Effective(lockedDifficulty, id), false, refLapS);
+                var rng = new System.Random(StableHash($"{weekendId}|{trackId}|{id.driverName}"));
+                float z = Mathf.Clamp((float)(rng.NextDouble() + rng.NextDouble() + rng.NextDouble() - 1.5) * 2f, -2f, 2f); // ~N(0,1), clipped
+                result.Add(new QualifyingEntry { Name = id.driverName, HasTime = true, Valid = true, LapS = q.ExpectedLapTimeS + z * q.StdLapTimeS });
+            }
+            return result;
+        }
+
+        // FNV-1a: string.GetHashCode is not guaranteed stable across runtimes.
+        private static int StableHash(string s)
+        {
+            unchecked
+            {
+                uint h = 2166136261;
+                foreach (char c in s) h = (h ^ c) * 16777619;
+                return (int)h;
+            }
         }
 
         public static int GridSlotOf(string name)

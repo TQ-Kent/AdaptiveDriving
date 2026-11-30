@@ -60,7 +60,7 @@ namespace F1Racing.UI
             if (TrackMeshStale)
                 Debug.LogError("Track meshes do not match the track layout: run Tools > Track > Rebuild Track in the editor.");
 
-            // Weekend sessions (G07): practice and the hub have the player alone; qualifying and the race have the full field.
+            // Weekend sessions (G07): practice, qualifying and the hub have the player alone; only the race has the full field.
             SessionMode session = WeekendFlow.Active ? WeekendFlow.Mode : SessionMode.QuickRace;
             bool weekend = session != SessionMode.QuickRace;
             bool sweep = PaceSweep.ConsumeRequest() && !weekend; // always consumed, so a stale request can't fire later
@@ -70,8 +70,8 @@ namespace F1Racing.UI
                 if (car.controlMode == ControlMode.Player1_WASD) player = car; else second = car;
             // The menu decides, not the saved scene: an AI-only race switches the player car off (2-player needs it on).
             if (player != null) player.gameObject.SetActive(weekend || RaceSettings.HumanPlayer || !AIOpponents);
-            bool spawnAI = weekend ? session == SessionMode.Qualifying || session == SessionMode.WeekendRace : AIOpponents || sweep || collecting;
-            if (weekend && !spawnAI && second != null) second.gameObject.SetActive(false); // no parked P2 car in practice
+            bool spawnAI = weekend ? session == SessionMode.WeekendRace : AIOpponents || sweep || collecting;
+            if (weekend && !spawnAI && second != null) second.gameObject.SetActive(false); // no parked P2 car in solo sessions
 
             foreach (F1CarController car in Object.FindObjectsByType<F1CarController>())
                 if (car.GetComponent<TrackProgress>() == null) car.gameObject.AddComponent<TrackProgress>().track = track;

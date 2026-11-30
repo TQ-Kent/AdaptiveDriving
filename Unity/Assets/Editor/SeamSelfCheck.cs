@@ -511,6 +511,16 @@ public static class SeamSelfCheck
         Check(string.Join("", grid.ConvertAll(g => g.Name)) == "DAEBC",
               "G14 grid: valid times fastest first (ties keep release order), then no-time/deleted laps in release order");
 
+        // Solo qualifying: AI times are preset from M02 and never depend on the player's lap.
+        List<QualifyingEntry> pa = WeekendFlow.PresetAiTimes("W01", "MonzaScaled", 43f, 0.6f, 10), pb = WeekendFlow.PresetAiTimes("W01", "MonzaScaled", 43f, 0.6f, 10);
+        bool same = pa.Count == 10, sane = true;
+        for (int i = 0; i < pa.Count; i++) { same &= pa[i].Name == pb[i].Name && pa[i].LapS == pb[i].LapS; sane &= pa[i].HasTime && pa[i].Valid && float.IsFinite(pa[i].LapS) && pa[i].LapS > 20f; }
+        float Mean(List<QualifyingEntry> l) { float m = 0f; foreach (QualifyingEntry q in l) m += q.LapS; return m / l.Count; }
+        Check(same && sane && Mean(WeekendFlow.PresetAiTimes("W01", "MonzaScaled", 43f, 0.9f, 10)) < Mean(pa),
+              "preset AI qualifying times: deterministic per weekend, finite, faster at a higher locked difficulty");
+        var solo = new List<QualifyingEntry>(pa) { new QualifyingEntry { Name = "P", IsPlayer = true, HasTime = false } };
+        Check(WeekendFlow.ClassifyGrid(solo)[10].IsPlayer, "solo qualifying: a player with no time starts behind every preset AI time");
+
         var wk = new WeekendSessionController("W02", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
         Check(wk.StartCurrentPractice("run1") && wk.Stage == WeekendStage.FP1Active, "FP1 starts");
         var clean = new LapSummary { ObservationId = "W02-FP1-L2", TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = 2, RawLapTimeS = 44f, ReferenceLapTimeS = 43f, Quality = ObservationQuality.Clean };
