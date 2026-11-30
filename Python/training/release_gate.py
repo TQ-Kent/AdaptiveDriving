@@ -20,11 +20,20 @@ from .train_tactical_response import train_and_export_tactical_response
 
 
 def benchmark_ensemble_onnx_latency_ms(onnx_paths: List[str], input_dim: int, runs: int = 200) -> Dict[str, float]:
-    """Benchmarks full end-to-end CPU latency across all ensemble member ONNX sessions."""
-    sessions = [ort.InferenceSession(p, providers=["CPUExecutionProvider"]) for p in onnx_paths]
+    """Benchmarks full end-to-end CPU latency across all ensemble member ONNX sessions.
+
+    Uses single-threaded sequential SessionOptions (best practice for tiny batch=1 real-time inference:
+    eliminates OpenMP thread-pool wake jitter on Windows CPU).
+    """
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = 1
+    so.inter_op_num_threads = 1
+    so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    sessions = [ort.InferenceSession(p, sess_options=so, providers=["CPUExecutionProvider"]) for p in onnx_paths]
     in_names = [s.get_inputs()[0].name for s in sessions]
     x = np.zeros((1, input_dim), dtype=np.float32)
-    for _ in range(20):
+    for _ in range(30):
         for s, name in zip(sessions, in_names):
             s.run(None, {name: x})
     times = []
