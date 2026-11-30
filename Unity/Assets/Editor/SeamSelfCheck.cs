@@ -201,6 +201,15 @@ public static class SeamSelfCheck
         Check(hitVel.y <= 1.01f && Mathf.Abs(hitAng.y) <= 2.81f && Mathf.Abs(hitAng.x) < 1f && Mathf.Abs(hitAng.z) < 1.1f,
               "Collision stabilizer clamps vertical launch and pitch/roll/yaw spikes");
 
+        // Automated tactical duel collector scheduling checks (e.g. 100 laps = 20 x 5-lap races).
+        Check(F1Racing.AI.TacticalDuelCollector.PlanRaceCount(100, 5) == 20
+              && F1Racing.AI.TacticalDuelCollector.LapsForRace(100, 97, 5) == 3
+              && F1Racing.AI.TacticalDuelCollector.PickDifficultyIndex(0, true, 3) == 1
+              && F1Racing.AI.TacticalDuelCollector.PickDifficultyIndex(2, true, 3) == 3
+              && F1Racing.AI.TacticalDuelCollector.PickVariant(0, F1Racing.AI.DuelCollectionMode.AlternateTemplateAndNeural) == TacticalVariant.ActionConditionedTemplate
+              && F1Racing.AI.TacticalDuelCollector.PickVariant(1, F1Racing.AI.DuelCollectionMode.AlternateTemplateAndNeural) == TacticalVariant.ActionConditionedNeural,
+              "TacticalDuelCollector schedules 100-lap batches, difficulty rotation, and mode alternation cleanly");
+
         // Best lap: deleted laps never count as best, but are shown when there is no valid lap.
         var entry = new F1Racing.Race.RaceEntry();
         entry.LapTimes.AddRange(new[] { 40f, 38f }); entry.LapValid.AddRange(new[] { true, false });

@@ -48,15 +48,15 @@
           "chosen": "DefendInside",
           "candidates": {
             "HoldLine": {
-              "expected_margin_s": -0.095,
+              "expected_margin_s": -0.12,
               "expected_risk": 0.064,
-              "utility": -0.192,
+              "utility": -0.222,
               "top_predicted_response": "LateBrake"
             },
             "DefendInside": {
-              "expected_margin_s": 0.067,
+              "expected_margin_s": 0.056,
               "expected_risk": 0.001,
-              "utility": -0.046,
+              "utility": -0.065,
               "top_predicted_response": "Switchback"
             }
           }
@@ -65,15 +65,15 @@
           "chosen": "HoldLine",
           "candidates": {
             "HoldLine": {
-              "expected_margin_s": 0.218,
-              "expected_risk": 0.071,
-              "utility": 0.186,
+              "expected_margin_s": 0.195,
+              "expected_risk": 0.056,
+              "utility": 0.165,
               "top_predicted_response": "Switchback"
             },
             "DefendInside": {
-              "expected_margin_s": 0.039,
-              "expected_risk": 0.001,
-              "utility": -0.096,
+              "expected_margin_s": 0.023,
+              "expected_risk": 0.0,
+              "utility": -0.116,
               "top_predicted_response": "Switchback"
             }
           }
@@ -93,8 +93,8 @@
       "off_track_events": 13,
       "aborts": 0,
       "safety_overrides": 501,
-      "decision_latency_p50_ms": 0.0012,
-      "decision_latency_p99_ms": 0.0028
+      "decision_latency_p50_ms": 0.0007,
+      "decision_latency_p99_ms": 0.0025
     },
     "NonInteractiveLookahead": {
       "total_duels": 1080,
@@ -107,8 +107,8 @@
       "off_track_events": 21,
       "aborts": 244,
       "safety_overrides": 482,
-      "decision_latency_p50_ms": 1.1474,
-      "decision_latency_p99_ms": 2.1973
+      "decision_latency_p50_ms": 0.761,
+      "decision_latency_p99_ms": 1.5169
     },
     "ActionConditionedTemplate": {
       "total_duels": 1080,
@@ -121,22 +121,22 @@
       "off_track_events": 20,
       "aborts": 197,
       "safety_overrides": 420,
-      "decision_latency_p50_ms": 3.5522,
-      "decision_latency_p99_ms": 8.8336
+      "decision_latency_p50_ms": 3.1855,
+      "decision_latency_p99_ms": 6.2104
     },
     "ActionConditionedNeural": {
       "total_duels": 1080,
-      "clean_passes": 188,
-      "clean_pass_rate": 0.3258,
-      "clean_defenses": 300,
-      "clean_defense_rate": 0.5964,
+      "clean_passes": 185,
+      "clean_pass_rate": 0.3206,
+      "clean_defenses": 303,
+      "clean_defense_rate": 0.6024,
       "contacts": 19,
       "contact_rate": 0.0176,
       "off_track_events": 21,
-      "aborts": 211,
-      "safety_overrides": 401,
-      "decision_latency_p50_ms": 5.4983,
-      "decision_latency_p99_ms": 12.044
+      "aborts": 216,
+      "safety_overrides": 402,
+      "decision_latency_p50_ms": 3.7806,
+      "decision_latency_p99_ms": 7.5063
     }
   },
   "challenge_adaptation_comparison": {
@@ -153,22 +153,22 @@
         "mean_personalization_bias_reduction_s": 0.0
       },
       "RuleBasedA08": {
-        "mean_pace_band_error_s": 2.065,
+        "mean_pace_band_error_s": 2.033,
         "cold_start_band_error_s": {
           "0_clean": 2.712,
-          "1_to_3_clean": 2.028,
-          "gt_3_clean": 1.525
+          "1_to_3_clean": 1.983,
+          "gt_3_clean": 1.477
         },
         "total_live_difficulty_changes": 0,
         "fairness_policy_violations": 0,
         "mean_personalization_bias_reduction_s": 0.0
       },
       "PredictiveMPC": {
-        "mean_pace_band_error_s": 1.593,
+        "mean_pace_band_error_s": 1.553,
         "cold_start_band_error_s": {
           "0_clean": 2.712,
-          "1_to_3_clean": 1.122,
-          "gt_3_clean": 1.019
+          "1_to_3_clean": 1.06,
+          "gt_3_clean": 0.962
         },
         "total_live_difficulty_changes": 0,
         "fairness_policy_violations": 0,
@@ -188,24 +188,24 @@
         "mean_personalization_bias_reduction_s": 0.0
       },
       "RuleBasedA08": {
-        "mean_pace_band_error_s": 1.911,
+        "mean_pace_band_error_s": 1.877,
         "cold_start_band_error_s": {
-          "0_clean": 2.531,
-          "1_to_3_clean": 1.844,
-          "gt_3_clean": 1.421
+          "0_clean": 2.53,
+          "1_to_3_clean": 1.798,
+          "gt_3_clean": 1.369
         },
-        "total_live_difficulty_changes": 518,
+        "total_live_difficulty_changes": 520,
         "fairness_policy_violations": 0,
         "mean_personalization_bias_reduction_s": 0.0
       },
       "PredictiveMPC": {
-        "mean_pace_band_error_s": 1.48,
+        "mean_pace_band_error_s": 1.435,
         "cold_start_band_error_s": {
-          "0_clean": 2.485,
-          "1_to_3_clean": 1.062,
-          "gt_3_clean": 0.96
+          "0_clean": 2.478,
+          "1_to_3_clean": 1.0,
+          "gt_3_clean": 0.896
         },
-        "total_live_difficulty_changes": 515,
+        "total_live_difficulty_changes": 513,
         "fairness_policy_violations": 0,
         "mean_personalization_bias_reduction_s": 0.686
       }

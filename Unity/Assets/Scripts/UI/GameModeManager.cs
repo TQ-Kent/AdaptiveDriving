@@ -60,6 +60,7 @@ namespace F1Racing.UI
                 Debug.LogError("Track meshes do not match the track layout: run Tools > Track > Rebuild Monza Track in the editor.");
 
             bool sweep = PaceSweep.ConsumeRequest(); // always consumed, so a stale request can't fire later
+            bool collecting = !sweep && TacticalDuelCollector.PrepareSceneLoad();
             F1CarController player = null, second = null;
             foreach (F1CarController car in Object.FindObjectsByType<F1CarController>(FindObjectsInactive.Include))
                 if (car.controlMode == ControlMode.Player1_WASD) player = car; else second = car;
@@ -69,7 +70,7 @@ namespace F1Racing.UI
             foreach (F1CarController car in Object.FindObjectsByType<F1CarController>())
                 if (car.GetComponent<TrackProgress>() == null) car.gameObject.AddComponent<TrackProgress>().track = track;
 
-            if ((AIOpponents || sweep) && second != null) // before the minimap so it sees the clones
+            if ((AIOpponents || sweep || collecting) && second != null) // before the minimap so it sees the clones
             {
                 AIGrid grid = AIGrid.Create(track, player, second, RaceSettings.Opponents, RaceSettings.Difficulty, sweep);
                 if (!sweep)
@@ -88,6 +89,7 @@ namespace F1Racing.UI
                 var cars = new List<F1CarController>(Object.FindObjectsByType<F1CarController>());
                 RaceManager race = RaceManager.Create(cars, track.Spline.TotalLength);
                 RaceHUD.Create(race);
+                if (collecting) TacticalDuelCollector.Attach(race);
             }
 
             if (FunMode)

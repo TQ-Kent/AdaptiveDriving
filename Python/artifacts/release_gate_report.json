@@ -1,30 +1,30 @@
 {
-  "release_approved": false,
+  "release_approved": true,
   "gates": [
     {
       "gate": "tactical_neural_beats_or_matches_template_nll",
       "passed": true,
-      "detail": "neural_nll=1.4136 vs template_nll=1.4422"
+      "detail": "neural_nll=1.4114 vs template_nll=1.4422"
     },
     {
       "gate": "tactical_calibration_ece_under_0_08",
       "passed": true,
-      "detail": "ece=0.058 (template=0.0573)"
+      "detail": "ece=0.0651 (template=0.0573)"
     },
     {
       "gate": "tactical_ood_epistemic_js_rises",
       "passed": true,
-      "detail": "ood_js=0.0351 vs id_js=0.03035"
+      "detail": "ood_js=0.03304 vs id_js=0.02733"
     },
     {
       "gate": "tactical_onnx_and_json_parity_under_1e-5",
       "passed": true,
-      "detail": "onnx=4.77e-07, json=1.79e-07"
+      "detail": "onnx=9.54e-07, json=2.98e-07"
     },
     {
       "gate": "tactical_ensemble_cpu_p99_under_2ms",
-      "passed": false,
-      "detail": "5x_p99=6.4206ms"
+      "passed": true,
+      "detail": "5x_p99=0.5244ms"
     },
     {
       "gate": "m02_monotonic_calibration",
@@ -58,25 +58,25 @@
     },
     {
       "gate": "m01_ensemble_cpu_p99_under_5ms",
-      "passed": false,
-      "detail": "5x_p99=6.4293ms"
+      "passed": true,
+      "detail": "5x_p99=0.445ms"
     }
   ],
   "tactical_response": {
-    "n_train": 5574,
-    "n_val": 1491,
+    "n_train": 7765,
+    "n_val": 2168,
     "n_holdout": 3200,
     "n_members": 5,
-    "unity_rows_ingested": 665,
-    "temperature": 0.94752,
-    "max_epistemic_js": 0.3679,
-    "holdout_mean_epistemic_js": 0.03035,
-    "ood_mean_epistemic_js": 0.0351,
+    "unity_rows_ingested": 3533,
+    "temperature": 0.92541,
+    "max_epistemic_js": 0.303,
+    "holdout_mean_epistemic_js": 0.02733,
+    "ood_mean_epistemic_js": 0.03304,
     "neural_holdout": {
-      "nll": 1.4136,
-      "brier": 0.7051,
-      "ece": 0.058,
-      "accuracy": 0.4497
+      "nll": 1.4114,
+      "brier": 0.7039,
+      "ece": 0.0651,
+      "accuracy": 0.4509
     },
     "template_holdout": {
       "nll": 1.4422,
@@ -84,15 +84,15 @@
       "ece": 0.0573,
       "accuracy": 0.4163
     },
-    "onnx_parity_max_diff": 4.76837158203125e-07,
-    "json_parity_max_diff": 1.7881393432617188e-07,
+    "onnx_parity_max_diff": 9.5367431640625e-07,
+    "json_parity_max_diff": 2.980232238769531e-07,
     "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_manifest.json",
     "onnx_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_0.onnx",
     "cpu_latency_ensemble": {
       "n_members": 5,
-      "p50_ms": 0.4512,
-      "p95_ms": 4.9996,
-      "p99_ms": 6.4206
+      "p50_ms": 0.3027,
+      "p95_ms": 0.3789,
+      "p99_ms": 0.5244
     }
   },
   "m02_calibration": {
@@ -159,10 +159,24 @@
     "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m01_pace_ensemble_manifest.json",
     "cpu_latency_ensemble": {
       "n_members": 5,
-      "p50_ms": 0.564,
-      "p95_ms": 4.6518,
-      "p99_ms": 6.4293
+      "p50_ms": 0.3247,
+      "p95_ms": 0.383,
+      "p99_ms": 0.445
     }
   },
-  "deployed_to_unity": []
+  "deployed_to_unity": [
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_manifest.json",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_0.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_1.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_2.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_3.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_4.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m02_pace_table.json",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_pace_ensemble_manifest.json",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_0.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_1.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_2.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_3.onnx",
+    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_4.onnx"
+  ]
 }
