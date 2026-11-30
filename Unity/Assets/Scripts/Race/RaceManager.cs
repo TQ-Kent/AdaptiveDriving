@@ -15,7 +15,7 @@ namespace F1Racing.Race
     /// <summary>Menu choices. Static so they survive the scene reload that restarts a race.</summary>
     public static class RaceSettings
     {
-        public static readonly int[] LapChoices = { 3, 5, 8 };
+        public static readonly int[] LapChoices = { 1, 2, 3, 5, 8 }; // 1-2 laps for demos (no DRS on lap 1, no live adaptation)
         public static int Laps = 5;
         public static readonly string[] DifficultyNames = { "Easy", "Normal", "Hard", "Expert" };
         public static readonly float[] DifficultyValues = { 0.25f, 0.5f, 0.8f, 1f };

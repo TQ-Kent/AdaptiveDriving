@@ -176,7 +176,7 @@ namespace F1Racing.UI
 
             GUI.Label(new Rect(b.x, y, cw, 22f), "Race length", T.H3); y += 26f;
             int lapIdx = Mathf.Max(0, System.Array.IndexOf(RaceSettings.LapChoices, RaceSettings.Laps));
-            int newLap = GUI.Toolbar(new Rect(b.x, y, cw * 0.6f, 34f), lapIdx, new[] { "3 Laps", "5 Laps", "8 Laps" }, T.Chip);
+            int newLap = GUI.Toolbar(new Rect(b.x, y, cw * 0.6f, 34f), lapIdx, new[] { "1 Lap", "2 Laps", "3 Laps", "5 Laps", "8 Laps" }, T.Chip);
             if (newLap != lapIdx) RaceSettings.Laps = RaceSettings.LapChoices[newLap];
             y += 50f;
 
@@ -717,7 +717,7 @@ namespace F1Racing.UI
             y += perCol * rowH + 14f;
 
             int lapIdx = Mathf.Max(0, System.Array.IndexOf(RaceSettings.LapChoices, RaceSettings.Laps));
-            int newLap = GUI.Toolbar(new Rect(b.x, y + 10f, 300f, 38f), lapIdx, new[] { "3 LAPS", "5 LAPS", "8 LAPS" }, T.Chip);
+            int newLap = GUI.Toolbar(new Rect(b.x, y + 10f, 300f, 38f), lapIdx, new[] { "1", "2", "3", "5", "8 LAPS" }, T.Chip);
             if (newLap != lapIdx) RaceSettings.Laps = RaceSettings.LapChoices[newLap];
             if (GUI.Button(new Rect(b.x + 320f, y + 2f, 320f, 54f), "START RACE", T.Primary) && WeekendFlow.StartRace(RaceSettings.Laps)) Go();
         }
