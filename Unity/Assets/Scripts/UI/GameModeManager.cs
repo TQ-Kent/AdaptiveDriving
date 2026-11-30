@@ -50,6 +50,7 @@ namespace F1Racing.UI
         {
             var track = Object.FindAnyObjectByType<F1TrackGenerator>();
             if (track == null) return; // not a race scene
+            RaceSettings.Track = track.layout; // the loaded scene is the truth (e.g. Play pressed in another track's scene)
 
             Transform asphalt = track.transform.Find("Track_Asphalt");
             Mesh baked = asphalt != null ? asphalt.GetComponent<MeshFilter>()?.sharedMesh : null;
@@ -57,7 +58,7 @@ namespace F1Racing.UI
             TrackMeshStale = baked == null || baked.vertexCount != track.Spline.Samples.Count * 2 || gantry == null
                 || Vector3.Distance(gantry.position, track.Spline.GetSampleAtDistance(F1TrackGenerator.StartLineDistance).Position) > 1f;
             if (TrackMeshStale)
-                Debug.LogError("Track meshes do not match the track layout: run Tools > Track > Rebuild Monza Track in the editor.");
+                Debug.LogError("Track meshes do not match the track layout: run Tools > Track > Rebuild Track in the editor.");
 
             // Weekend sessions (G07): practice and the hub have the player alone; qualifying and the race have the full field.
             SessionMode session = WeekendFlow.Active ? WeekendFlow.Mode : SessionMode.QuickRace;
@@ -128,10 +129,21 @@ namespace F1Racing.UI
             ReloadScene();
         }
 
+        /// <summary>Picks a circuit from the menu: loads its scene (menus stay on the same screen there).</summary>
+        public static void SelectTrack(TrackLayout layout)
+        {
+            if (RaceSettings.Track == layout) return;
+            RaceSettings.Track = layout;
+            ReloadScene();
+        }
+
+        /// <summary>Reloads the race scene of the selected circuit (the same scene unless the track changed).</summary>
         public static void ReloadScene()
         {
             Scene active = SceneManager.GetActiveScene();
-            if (active.buildIndex >= 0) SceneManager.LoadScene(active.buildIndex);
+            string wanted = TrackLayouts.Get(RaceSettings.Track).Scene;
+            if (active.name != wanted && SceneUtility.GetBuildIndexByScenePath($"Assets/Scenes/{wanted}.unity") >= 0) SceneManager.LoadScene(wanted);
+            else if (active.buildIndex >= 0) SceneManager.LoadScene(active.buildIndex);
             else SceneManager.LoadScene(active.name);
         }
     }

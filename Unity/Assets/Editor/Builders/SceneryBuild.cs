@@ -95,22 +95,18 @@ namespace F1Racing.EditorTools
             Material seatRedMat = CreateMat("Scenery_SeatRed_Mat", urpLit, new Color(0.82f, 0.12f, 0.12f), 0.3f, 0f);
             Material seatBlueMat = CreateMat("Scenery_SeatBlue_Mat", urpLit, new Color(0.12f, 0.34f, 0.82f), 0.3f, 0f);
 
-            // Placed along the spline so they follow the layout: main grandstand opposite the pits (pits on the left),
-            // then the outside of the Rettifilo (T1) braking zone and of the Parabolica (T11). Jumbotrons sit nearby.
-            float start = F1TrackGenerator.StartLineDistance;
-            float[] standDistances = { start + 10f, 500f, 2370f };
-            float[] standSides = { 1f, -1f, -1f };
+            // Placed along the spline from the layout's prop spots: main grandstand opposite the pits (pits on the left),
+            // then the outside of two big braking zones (Monza: T1 and the Parabolica). Jumbotrons sit nearby.
+            Vector2[] spots = trackGenerator.Data.Props;
             float[] standLengths = { 56f, 40f, 40f };
-            float[] tvDistances = { start + 150f, 440f, 2300f };
-            float[] tvSides = { -1f, -1f, -1f };
 
-            for (int i = 0; i < standDistances.Length; i++)
+            for (int i = 0; i < 3; i++)
             {
-                Vector3 standPos = BuildUtil.Trackside(trackGenerator, standDistances[i], standSides[i], 6f, out Quaternion standRot);
+                Vector3 standPos = BuildUtil.Trackside(trackGenerator, spots[i].x, spots[i].y, 6f, out Quaternion standRot);
                 BuildCoveredGrandstand(parent, $"Covered_Grandstand_{i + 1}", standPos, standRot.eulerAngles.y,
                     standLengths[i], concreteMat, steelMat, roofMat, (i % 2 == 0) ? seatRedMat : seatBlueMat);
 
-                Vector3 tvPos = BuildUtil.Trackside(trackGenerator, tvDistances[i], tvSides[i], 3f, out Quaternion tvRot);
+                Vector3 tvPos = BuildUtil.Trackside(trackGenerator, spots[3 + i].x, spots[3 + i].y, 3f, out Quaternion tvRot);
                 BuildJumbotron(parent, $"Jumbotron_TV_{i + 1}", tvPos, tvRot.eulerAngles.y, steelMat);
             }
         }

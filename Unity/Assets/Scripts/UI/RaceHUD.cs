@@ -4,6 +4,7 @@ using F1Racing.AI.Driving;
 using F1Racing.CameraSystem;
 using F1Racing.Policy;
 using F1Racing.Race;
+using F1Racing.Track;
 using F1Racing.Vehicle;
 using UnityEngine;
 using T = F1Racing.UI.RaceTheme;
@@ -93,9 +94,20 @@ namespace F1Racing.UI
             T.Fill(new Rect(x, y + 72f, 360f, 4f), T.Accent);
             GUI.Label(new Rect(x, y + 82f, 500f, 24f), "Adapt the challenge, not the rules.", T.Small);
             if (GameModeManager.TrackMeshStale)
-                T.Label(new Rect(x, y + 108f, 700f, 22f), "Track meshes are out of date: Tools > Track > Rebuild Monza Track", T.Body, T.Yellow);
+                T.Label(new Rect(x, y + 108f, 700f, 22f), "Track meshes are out of date: Tools > Track > Rebuild Track", T.Body, T.Yellow);
 
             float by = y + 150f, bw = 320f;
+            // Circuit picker: each circuit is its own scene, so picking one loads it (the menu reopens there).
+            GUI.Label(new Rect(x, by - 4f, bw, 20f), "CIRCUIT", T.Small);
+            by += 18f;
+            float cwid = (bw - 12f) / 3f;
+            for (int i = 0; i < TrackLayouts.All.Length; i++)
+            {
+                TrackLayoutData t = TrackLayouts.All[i];
+                if (GUI.Button(new Rect(x + i * (cwid + 6f), by, cwid, 34f), t.Name.ToUpper(), RaceSettings.Track == t.Layout ? T.ChipOn : T.Chip))
+                    GameModeManager.SelectTrack(t.Layout);
+            }
+            by += 48f;
             if (GUI.Button(new Rect(x, by, bw, 58f), "NEW RACE WEEKEND", T.Primary) && WeekendFlow.NewWeekend()) Go();
             by += 68f;
             if (WeekendFlow.HasSave)
@@ -569,10 +581,11 @@ namespace F1Racing.UI
         private void DrawWeekendHub()
         {
             WeekendSessionController wk = WeekendFlow.Wk;
+            if (wk == null) return; // left the weekend; the menu scene is loading
             T.Veil(0.5f);
             float w = Mathf.Min(980f, Screen.width - 120f), x = (Screen.width - w) * 0.5f, top = 36f;
             GUI.Label(new Rect(x, top, w, 60f), "RACE WEEKEND", T.H1);
-            GUI.Label(new Rect(x + 2f, top + 60f, w, 22f), $"{WeekendFlow.TrackId}  ·  weekend {wk.WeekendId}  ·  competitive season", T.Small);
+            GUI.Label(new Rect(x + 2f, top + 60f, w, 22f), $"{TrackLayouts.ById(WeekendFlow.TrackId)?.Name ?? WeekendFlow.TrackId}  ·  weekend {wk.WeekendId}  ·  competitive season", T.Small);
             if (GUI.Button(new Rect(x + w - 220f, top + 10f, 220f, 34f), "SAVE & QUIT TO MENU", T.Button))
             {
                 WeekendFlow.Leave();

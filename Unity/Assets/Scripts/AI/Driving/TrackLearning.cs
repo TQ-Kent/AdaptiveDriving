@@ -19,7 +19,10 @@ namespace F1Racing.AI.Driving
             public float[] scale; // share of the corner limit per racing-line point, 1 = none
         }
 
-        public static string FilePath => Path.Combine(Application.persistentDataPath, "ai_track_learning.json");
+        /// <summary>One file per circuit; Monza keeps the original name so its saved learning survives.</summary>
+        public static string FilePath => Path.Combine(Application.persistentDataPath,
+            F1Racing.Track.F1TrackGenerator.Active.Layout == F1Racing.Track.TrackLayout.Monza
+                ? "ai_track_learning.json" : $"ai_track_learning_{F1Racing.Track.F1TrackGenerator.Active.Id}.json");
 
         /// <summary>Bump to discard saved learning made under old rules (v4, race 25: v3 shares were learned with race 24's
         /// braking-while-turning bug; 62 points sat at the floor and recover only 1% a lap).</summary>

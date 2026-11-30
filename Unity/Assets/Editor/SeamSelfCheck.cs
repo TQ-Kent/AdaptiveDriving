@@ -775,7 +775,7 @@ public static class SeamSelfCheck
         if (track == null) { Debug.LogWarning("[SeamSelfCheck] no F1TrackGenerator in the open scene; track checks skipped"); return; }
         var samples = track.Spline.Samples;
         float length = track.Spline.TotalLength;
-        Check(length > 2200f && length < 2800f, $"track is a scaled Monza of about 2.5 km (got {length:F0} m)");
+        Check(length > 2200f && length < 4000f, $"track is a scaled circuit of 2.2-4 km (Monza and the oval ~2.5 km, Hanoi ~3.7 km; got {length:F0} m)");
 
         float maxK = 0f;
         foreach (var s in samples) maxK = Mathf.Max(maxK, Mathf.Abs(s.SignedCurvature));

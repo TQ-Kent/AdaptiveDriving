@@ -58,7 +58,7 @@ namespace F1Racing.AI
                 .Append(o.difficulty.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                 .Append(o.mixedDifficulty).Append(',').Append(o.incident).Append(',')
                 .Append(o.standingStart).Append(',').Append(o.IsClean).Append(',')
-                .Append(AIDriver.DriverVersion).Append(",MonzaScaled,clean_air\n");
+                .Append(AIDriver.DriverVersion).Append(',').Append(F1Racing.Track.F1TrackGenerator.Active.Id).Append(",clean_air\n");
             Debug.Log($"[PaceSweep] d={o.difficulty:F2} lap {o.lapIndex}: {o.lapTimeS:F2}s clean={o.IsClean}");
 
             if (o.IsClean) _cleanLaps++;

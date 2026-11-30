@@ -43,6 +43,8 @@ namespace F1Racing.Race
         }
         /// <summary>Challenge policy mode: CompetitiveSeason (locked for race) or AdaptiveTraining (opt-in bounded live updates).</summary>
         public static ChallengeMode ChallengeMode = ChallengeMode.CompetitiveSeason;
+        /// <summary>Selected circuit; the scene that loads is the truth (GameModeManager syncs it on every race-scene load).</summary>
+        public static TrackLayout Track = TrackLayout.Monza;
         /// <summary>Unnamed physics layer the cars are moved to so their mutual collisions can be switched off.</summary>
         public const int CarLayer = 8;
 
@@ -58,6 +60,7 @@ namespace F1Racing.Race
             ShowRacingLine = false;
             ShowTacticalDebug = false;
             SkipMenu = false;
+            Track = TrackLayout.Monza;
             Ghost = false;
             TacticalMode = TacticalVariant.ActionConditionedNeural;
             ChallengeMode = ChallengeMode.CompetitiveSeason;
@@ -855,11 +858,11 @@ namespace F1Racing.Race
                 var lapSummary = new LapSummary
                 {
                     ObservationId = Session == SessionMode.WeekendRace ? $"{WeekendFlow.Wk.WeekendId}-R-L{e.Progress.Laps}" : $"human:{e.Progress.Laps}",
-                    TrackId = "MonzaScaled",
+                    TrackId = F1TrackGenerator.Active.Id,
                     SourceSession = SessionType.Race,
                     LapIndex = e.Progress.Laps,
                     RawLapTimeS = lapTime,
-                    ReferenceLapTimeS = 43.0f,
+                    ReferenceLapTimeS = F1TrackGenerator.Active.RefLapS,
                     Quality = ObservationQualityGate.ClassifyLap(e.CurrentLapValid, true, hadIncident, false, false, standingStart),
                     StandingStart = standingStart,
                     HadIncident = hadIncident,
@@ -869,8 +872,8 @@ namespace F1Racing.Race
                 _profileEstimator.IngestLap(lapSummary);
                 _policy.RecordPlayerLapCompleted(hadIncident);
 
-                CalibrationEvidence ev = CalibrationEvidenceResolver.Resolve("MonzaScaled", _qualityGate, _profileEstimator.Profile);
-                AdaptationProposal prop = _mpcPlanner.ProposeLiveStep(ev, _profileEstimator.Profile, _policy.Snapshot(), 43.0f, PaceChallengeBand.Matched, false, float.NaN, now);
+                CalibrationEvidence ev = CalibrationEvidenceResolver.Resolve(F1TrackGenerator.Active.Id, _qualityGate, _profileEstimator.Profile);
+                AdaptationProposal prop = _mpcPlanner.ProposeLiveStep(ev, _profileEstimator.Profile, _policy.Snapshot(), F1TrackGenerator.Active.RefLapS, PaceChallengeBand.Matched, false, float.NaN, now);
                 ApprovedDifficultyConfig approved = _governor.Evaluate(prop, _policy.Snapshot(), now);
                 bool applied = _applier.TryApply(approved, _aiDrivers, now, out string applyStatus);
                 _log.Event($"adaptation boundary lap {e.Progress.Laps}: prop={prop.ProposedDifficulty:F3} ({prop.Source}) -> gov={approved.Outcome} ({approved.ReasonCode}) applied={applied} ({applyStatus})");

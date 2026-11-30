@@ -80,11 +80,9 @@ namespace F1Racing.EditorTools
     {
         private const string OldPropsRoot = "Track_Environment_Props";
         private const string MarshalGroup = "06_Marshal_Posts";
-        // Outside of the braking zones / corners: T1, Roggia, Lesmo 1, Ascari, Parabolica (spline m, side +1 right / -1 left).
-        private static readonly float[] MarshalDistances = { 480f, 1030f, 1230f, 1810f, 2330f };
-        private static readonly float[] MarshalSides = { -1f, 1f, -1f, 1f, -1f };
+        private const int MarshalCount = 5; // the layout's prop spots 9-13 (Monza: T1, Roggia, Lesmo 1, Ascari, Parabolica)
 
-        [MenuItem("Tools/Track/Rebuild Monza Track (track, scenery, pit)")]
+        [MenuItem("Tools/Track/Rebuild Track (track, scenery, pit)")]
         private static void Rebuild()
         {
             if (Application.isPlaying) { Debug.LogWarning("Stop Play Mode before rebuilding the track."); return; }
@@ -118,13 +116,14 @@ namespace F1Racing.EditorTools
                 if (group.name == MarshalGroup)
                 {
                     // Keep the marshal posts (their LED flag panels show the track flag); move them to the new corners.
-                    for (int i = 0; i < group.childCount && i < MarshalDistances.Length; i++)
+                    for (int i = 0; i < group.childCount && i < MarshalCount; i++)
                     {
-                        Vector3 pos = BuildUtil.Trackside(track, MarshalDistances[i], MarshalSides[i], 2f, out Quaternion rot);
+                        Vector2 spot = track.Data.Props[9 + i];
+                        Vector3 pos = BuildUtil.Trackside(track, spot.x, spot.y, 2f, out Quaternion rot);
                         Undo.RecordObject(group.GetChild(i), "Move marshal post");
                         group.GetChild(i).SetPositionAndRotation(new Vector3(pos.x, 0f, pos.z), rot);
                     }
-                    for (int i = MarshalDistances.Length; i < group.childCount; i++) group.GetChild(i).gameObject.SetActive(false);
+                    for (int i = MarshalCount; i < group.childCount; i++) group.GetChild(i).gameObject.SetActive(false);
                     continue;
                 }
                 if (!group.gameObject.activeSelf) continue;

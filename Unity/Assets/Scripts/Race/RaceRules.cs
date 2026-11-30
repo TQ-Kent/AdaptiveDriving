@@ -1,3 +1,4 @@
+using F1Racing.Track;
 using UnityEngine;
 
 namespace F1Racing.Race
@@ -42,12 +43,22 @@ namespace F1Racing.Race
         public const float MovingUnderBrakingPenaltyS = 5f;
         private static readonly int[] PointsTable = { 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
 
-        /// <summary>Monza-style zones on the scaled track: the Serraglio run to Ascari, and the main straight.</summary>
-        public static readonly DrsZone[] Zones =
+        private static TrackLayoutData _zonesFor;
+        private static DrsZone[] _zones;
+
+        /// <summary>The open circuit's DRS zones (Monza: the Serraglio run to Ascari, and the main straight).</summary>
+        public static DrsZone[] Zones
         {
-            new DrsZone(1338f, 1458f, 1780f),
-            new DrsZone(5f, 113f, 470f),
-        };
+            get
+            {
+                TrackLayoutData data = F1TrackGenerator.Active;
+                if (data == _zonesFor) return _zones;
+                var zones = new DrsZone[data.Drs.Length / 3];
+                for (int i = 0; i < zones.Length; i++) zones[i] = new DrsZone(data.Drs[3 * i], data.Drs[3 * i + 1], data.Drs[3 * i + 2]);
+                _zonesFor = data;
+                return _zones = zones;
+            }
+        }
 
         // Slipstream: a car up to 1.2 s behind another and within 2.6 m sideways gets reduced drag (shared across human & AI).
         // Off on lap 1 until 200 m past the start line so the packed grid launch stays orderly.

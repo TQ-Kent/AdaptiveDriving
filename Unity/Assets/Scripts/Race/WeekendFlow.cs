@@ -4,6 +4,7 @@ using System.IO;
 using F1Racing.AI.Adaptation;
 using F1Racing.AI.Models;
 using F1Racing.Policy;
+using F1Racing.Track;
 using UnityEngine;
 
 namespace F1Racing.Race
@@ -29,9 +30,9 @@ namespace F1Racing.Race
     /// </summary>
     public static class WeekendFlow
     {
-        // shortcut: one circuit, so track id and reference lap are fixed here; per-track data comes with the track picker.
-        public const string TrackId = "MonzaScaled";
-        public const float TrackRefLapS = 43f;
+        /// <summary>The weekend's circuit: the loaded weekend's, else the selected one (a new weekend starts there).</summary>
+        public static string TrackId => Wk != null ? Wk.TrackId : TrackLayouts.Get(RaceSettings.Track).Id;
+        public static float TrackRefLapS => Wk != null ? Wk.TrackRefLapS : TrackLayouts.Get(RaceSettings.Track).RefLapS;
         /// <summary>Practice ends on its own after this (status Completed); the player can end it earlier (EndedEarly). Provisional.</summary>
         public const float PracticeLengthS = 900f;
         /// <summary>Qualifying: cars leave the grid this far apart, then run an out-lap and one timed lap.</summary>
@@ -72,8 +73,9 @@ namespace F1Racing.Race
             TransitionPending = false;
         }
 
+        /// <summary>A weekend at the selected circuit (Load selects the saved one first).</summary>
         private static WeekendSessionController NewController(string id) =>
-            new WeekendSessionController(id, TrackId, TrackRefLapS, ChallengeMode.CompetitiveSeason, null,
+            new WeekendSessionController(id, TrackLayouts.Get(RaceSettings.Track).Id, TrackLayouts.Get(RaceSettings.Track).RefLapS, ChallengeMode.CompetitiveSeason, null,
                                          ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace);
 
         private static string Token(string action) => $"{Wk.WeekendId}:{action}:{Wk.Stage}";
@@ -242,7 +244,9 @@ namespace F1Racing.Race
             try
             {
                 var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
-                if (data == null || data.Version != 1 || data.TrackId != TrackId) return false;
+                TrackLayoutData track = data != null ? TrackLayouts.ById(data.TrackId) : null;
+                if (data == null || data.Version != 1 || track == null) return false;
+                RaceSettings.Track = track.Layout; // the next scene load opens the weekend's circuit
                 Wk = NewController(data.WeekendId);
                 Wk.Restore(data.Stage, data.Records ?? new SessionRecord[0], data.Laps ?? new LapSummary[0],
                            data.Locked, data.AcceptedDifficulty, data.QualifyingReview);

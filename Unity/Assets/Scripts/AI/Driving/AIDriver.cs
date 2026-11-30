@@ -943,7 +943,7 @@ namespace F1Racing.AI.Driving
             {
                 EncounterId = $"{Identity.driverName}#{_encounters}",
                 TimestampS = snap.TimestampS,
-                TrackId = "MonzaScaled",
+                TrackId = F1TrackGenerator.Active.Id,
                 DriverVersion = DriverVersion,
                 DriverId = Identity.driverName,
                 OpponentId = snap.OpponentId,

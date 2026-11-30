@@ -8,5 +8,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/F1CircuitScene.unity
     guid: f9e57f6b5c4008f488c9f16af4ac0200
+  - enabled: 1
+    path: Assets/Scenes/HanoiCircuitScene.unity
+    guid: da7ffe4a98c04ef4cb27090524d3b62a
+  - enabled: 1
+    path: Assets/Scenes/OvalCircuitScene.unity
+    guid: c04a09debb34c534baf0eb35ec21f7b1
   m_configObjects: {}
-  m_UseUCBPForAssetBundles: 0

@@ -25,7 +25,7 @@ namespace F1Racing.EditorTools
         private float kerbWidth => g.kerbWidth;
         private float kerbHeight => g.kerbHeight;
         private float curvatureKerbThreshold => g.curvatureKerbThreshold;
-        private const float StartLineDistance = F1TrackGenerator.StartLineDistance;
+        private static float StartLineDistance => F1TrackGenerator.StartLineDistance;
 
         public static void Build(F1TrackGenerator generator) => new TrackMeshBuild(generator).BuildTrack();
 
@@ -506,9 +506,10 @@ namespace F1Racing.EditorTools
             Material roofMat = new Material(urpLit) { name = "Grandstand_Roof_Mat" };
             roofMat.SetColor("_BaseColor", new Color(0.85f, 0.15f, 0.15f));
 
-            // Small stands outside Roggia (T4), Lesmo (T6) and Ascari (T8); the covered ones come from SceneryBuild.
-            float[] standDistances = { 1050f, 1240f, 1840f };
-            float[] standSides = { 1f, -1f, 1f };
+            // Small stands at the layout's spots 6-8 (Monza: Roggia, Lesmo, Ascari); the covered ones come from SceneryBuild.
+            Vector2[] spots = g.Data.Props;
+            float[] standDistances = { spots[6].x, spots[7].x, spots[8].x };
+            float[] standSides = { spots[6].y, spots[7].y, spots[8].y };
 
             for (int s = 0; s < standDistances.Length; s++)
             {
