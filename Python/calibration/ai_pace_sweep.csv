@@ -1,0 +1,21 @@
+observation_id,car_id,lap_index,lap_time_s,difficulty,mixed_difficulty,incident,standing_start,clean,driver_version,track_id,traffic_mode
+Max Verstappen:1,Max Verstappen,1,54.468,0.000,True,False,True,False,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:2,Max Verstappen,2,50.685,0.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:3,Max Verstappen,3,50.685,0.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:4,Max Verstappen,4,50.820,0.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:5,Max Verstappen,5,46.698,0.250,True,False,False,False,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:6,Max Verstappen,6,46.647,0.250,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:7,Max Verstappen,7,46.624,0.250,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:8,Max Verstappen,8,46.587,0.250,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:9,Max Verstappen,9,43.786,0.500,True,False,False,False,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:10,Max Verstappen,10,43.819,0.500,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:11,Max Verstappen,11,43.755,0.500,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:12,Max Verstappen,12,43.698,0.500,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:13,Max Verstappen,13,40.731,0.750,True,False,False,False,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:14,Max Verstappen,14,40.577,0.750,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:15,Max Verstappen,15,40.537,0.750,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:16,Max Verstappen,16,40.504,0.750,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:17,Max Verstappen,17,38.959,1.000,True,False,False,False,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:18,Max Verstappen,18,39.574,1.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:19,Max Verstappen,19,39.591,1.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
+Max Verstappen:20,Max Verstappen,20,39.576,1.000,False,False,False,True,v1.2-acwm,MonzaScaled,clean_air
