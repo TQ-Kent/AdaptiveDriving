@@ -1,0 +1,334 @@
+{
+  "data_provenance": "SIMULATED_ONLY (human playtest partition pending opt-in human sessions)",
+  "release_gate_approved": true,
+  "ml_calibration_and_uncertainty": {
+    "tactical_response": {
+      "n_members": 5,
+      "unity_rows_ingested": 5874,
+      "temperature": 1.0,
+      "max_epistemic_js": 0.3657,
+      "holdout_mean_epistemic_js": 0.02822,
+      "ood_mean_epistemic_js": 0.21163,
+      "ood_js_ratio": 7.5,
+      "neural_holdout": {
+        "nll": 1.3819,
+        "brier": 0.7014,
+        "ece": 0.0385,
+        "accuracy": 0.435,
+        "macro_f1": 0.3881,
+        "per_class_recall": {
+          "HoldLine": 0.4141,
+          "DefendInside": 0.6047,
+          "LateBrake": 0.6026,
+          "Switchback": 0.5302,
+          "YieldBackOut": 0.0267
+        }
+      },
+      "template_holdout": {
+        "nll": 1.4422,
+        "brier": 0.726,
+        "ece": 0.0573,
+        "accuracy": 0.4163,
+        "macro_f1": 0.3445
+      },
+      "onnx_parity_max_diff": 4.76837158203125e-07,
+      "json_parity_max_diff": 8.940696716308594e-08,
+      "cpu_latency_ensemble": {
+        "n_members": 5,
+        "p50_ms": 0.2559,
+        "p95_ms": 0.4459,
+        "p99_ms": 0.6854
+      }
+    },
+    "m01_pace_ensemble": {
+      "n_members": 5,
+      "variance_scale": 1.395,
+      "holdout_1step": {
+        "m01_mae_norm": 0.0253,
+        "rolling_mae_norm": 0.0339,
+        "m01_rmse_norm": 0.0346,
+        "m01_gaussian_nll": -2.9466,
+        "coverage_90": 0.8908,
+        "coverage_90_error": 0.0092,
+        "mean_disagreement": 0.0064,
+        "ood_mean_disagreement": 0.0324,
+        "ood_disagreement_ratio": 5.09
+      },
+      "cold_start_breakdown": {
+        "0_clean": {
+          "n": 191,
+          "m01_mae_norm": 0.0553,
+          "rolling_mae_norm": 0.0553,
+          "mean_pred_std": 0.0844,
+          "coverage_90": 0.9738
+        },
+        "1_to_3_clean": {
+          "n": 816,
+          "m01_mae_norm": 0.0239,
+          "rolling_mae_norm": 0.0366,
+          "mean_pred_std": 0.031,
+          "coverage_90": 0.8946
+        },
+        "gt_3_clean": {
+          "n": 1081,
+          "m01_mae_norm": 0.0211,
+          "rolling_mae_norm": 0.0281,
+          "mean_pred_std": 0.0248,
+          "coverage_90": 0.8733
+        }
+      },
+      "multistep_rollout_H3": {
+        "n_holdout_sequences": 232,
+        "m01_mae_s_by_step": [
+          0.968,
+          1.288,
+          1.259
+        ],
+        "rolling_baseline_mae_s_by_step": [
+          1.372,
+          1.563,
+          1.515
+        ],
+        "m01_3step_gap_mae_s": 2.923,
+        "interval_90_coverage": 0.9023
+      },
+      "onnx_parity_max_diff": 9.5367431640625e-07,
+      "json_parity_max_diff": 1.1920928955078125e-07,
+      "cpu_latency_ensemble": {
+        "n_members": 5,
+        "p50_ms": 0.3321,
+        "p95_ms": 0.5903,
+        "p99_ms": 0.9173
+      }
+    },
+    "m02_calibration": {
+      "table_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m02_pace_table.json",
+      "driver_version": "v1.2-acwm",
+      "num_tables": 6,
+      "monotonic_verified": true,
+      "unity_sweep_levels_used": 5
+    }
+  },
+  "hairpin_style_demo": {
+    "ActionConditionedTemplate": {
+      "decision_changed_from_forecasts": true,
+      "profiles": {
+        "LateBrakerProfile": {
+          "chosen": "DefendInside",
+          "candidates": {
+            "HoldLine": {
+              "expected_margin_s": -0.015,
+              "expected_risk": 0.093,
+              "utility": -0.106,
+              "top_predicted_response": "LateBrake"
+            },
+            "DefendInside": {
+              "expected_margin_s": 0.102,
+              "expected_risk": 0.003,
+              "utility": 0.012,
+              "top_predicted_response": "LateBrake"
+            }
+          }
+        },
+        "SwitchbackProneProfile": {
+          "chosen": "HoldLine",
+          "candidates": {
+            "HoldLine": {
+              "expected_margin_s": 0.246,
+              "expected_risk": 0.09,
+              "utility": 0.213,
+              "top_predicted_response": "Switchback"
+            },
+            "DefendInside": {
+              "expected_margin_s": 0.065,
+              "expected_risk": 0.002,
+              "utility": -0.054,
+              "top_predicted_response": "Switchback"
+            }
+          }
+        }
+      }
+    },
+    "ActionConditionedNeural": {
+      "decision_changed_from_forecasts": true,
+      "profiles": {
+        "LateBrakerProfile": {
+          "chosen": "DefendInside",
+          "candidates": {
+            "HoldLine": {
+              "expected_margin_s": -0.119,
+              "expected_risk": 0.06,
+              "utility": -0.22,
+              "top_predicted_response": "LateBrake"
+            },
+            "DefendInside": {
+              "expected_margin_s": 0.085,
+              "expected_risk": 0.001,
+              "utility": -0.024,
+              "top_predicted_response": "Switchback"
+            }
+          }
+        },
+        "SwitchbackProneProfile": {
+          "chosen": "HoldLine",
+          "candidates": {
+            "HoldLine": {
+              "expected_margin_s": 0.212,
+              "expected_risk": 0.067,
+              "utility": 0.179,
+              "top_predicted_response": "Switchback"
+            },
+            "DefendInside": {
+              "expected_margin_s": 0.05,
+              "expected_risk": 0.001,
+              "utility": -0.082,
+              "top_predicted_response": "Switchback"
+            }
+          }
+        }
+      }
+    }
+  },
+  "tactical_variant_comparison": {
+    "Scripted": {
+      "total_duels": 1080,
+      "clean_passes": 216,
+      "clean_pass_rate": 0.3744,
+      "clean_defenses": 189,
+      "clean_defense_rate": 0.3757,
+      "contacts": 71,
+      "contact_rate": 0.0657,
+      "off_track_events": 13,
+      "aborts": 0,
+      "safety_overrides": 501,
+      "decision_latency_p50_ms": 0.0006,
+      "decision_latency_p99_ms": 0.001,
+      "mean_epistemic_js": 0.0,
+      "p95_epistemic_js": 0.0
+    },
+    "NonInteractiveLookahead": {
+      "total_duels": 1080,
+      "clean_passes": 217,
+      "clean_pass_rate": 0.3761,
+      "clean_defenses": 211,
+      "clean_defense_rate": 0.4195,
+      "contacts": 19,
+      "contact_rate": 0.0176,
+      "off_track_events": 21,
+      "aborts": 244,
+      "safety_overrides": 482,
+      "decision_latency_p50_ms": 0.6573,
+      "decision_latency_p99_ms": 1.0891,
+      "mean_epistemic_js": 0.0,
+      "p95_epistemic_js": 0.0
+    },
+    "ActionConditionedTemplate": {
+      "total_duels": 1080,
+      "clean_passes": 182,
+      "clean_pass_rate": 0.3154,
+      "clean_defenses": 275,
+      "clean_defense_rate": 0.5467,
+      "contacts": 22,
+      "contact_rate": 0.0204,
+      "off_track_events": 20,
+      "aborts": 197,
+      "safety_overrides": 420,
+      "decision_latency_p50_ms": 2.5853,
+      "decision_latency_p99_ms": 5.1669,
+      "mean_epistemic_js": 0.0,
+      "p95_epistemic_js": 0.0
+    },
+    "ActionConditionedNeural": {
+      "total_duels": 1080,
+      "clean_passes": 179,
+      "clean_pass_rate": 0.3102,
+      "clean_defenses": 303,
+      "clean_defense_rate": 0.6024,
+      "contacts": 21,
+      "contact_rate": 0.0194,
+      "off_track_events": 21,
+      "aborts": 205,
+      "safety_overrides": 406,
+      "decision_latency_p50_ms": 3.4363,
+      "decision_latency_p99_ms": 7.8259,
+      "mean_epistemic_js": 0.02959,
+      "p95_epistemic_js": 0.06648
+    }
+  },
+  "challenge_adaptation_comparison": {
+    "CompetitiveSeason": {
+      "FixedDefault": {
+        "mean_pace_band_error_s": 2.45,
+        "cold_start_band_error_s": {
+          "0_clean": 2.712,
+          "1_to_3_clean": 2.409,
+          "gt_3_clean": 2.255
+        },
+        "total_live_difficulty_changes": 0,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.0
+      },
+      "RuleBasedA08": {
+        "mean_pace_band_error_s": 1.968,
+        "cold_start_band_error_s": {
+          "0_clean": 2.712,
+          "1_to_3_clean": 1.86,
+          "gt_3_clean": 1.404
+        },
+        "total_live_difficulty_changes": 0,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.0
+      },
+      "PredictiveMPC": {
+        "mean_pace_band_error_s": 1.55,
+        "cold_start_band_error_s": {
+          "0_clean": 2.712,
+          "1_to_3_clean": 1.108,
+          "gt_3_clean": 0.912
+        },
+        "total_live_difficulty_changes": 0,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.686
+      }
+    },
+    "AdaptiveTraining": {
+      "FixedDefault": {
+        "mean_pace_band_error_s": 2.45,
+        "cold_start_band_error_s": {
+          "0_clean": 2.712,
+          "1_to_3_clean": 2.409,
+          "gt_3_clean": 2.255
+        },
+        "total_live_difficulty_changes": 0,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.0
+      },
+      "RuleBasedA08": {
+        "mean_pace_band_error_s": 1.81,
+        "cold_start_band_error_s": {
+          "0_clean": 2.509,
+          "1_to_3_clean": 1.672,
+          "gt_3_clean": 1.313
+        },
+        "total_live_difficulty_changes": 516,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.0
+      },
+      "PredictiveMPC": {
+        "mean_pace_band_error_s": 1.423,
+        "cold_start_band_error_s": {
+          "0_clean": 2.48,
+          "1_to_3_clean": 1.023,
+          "gt_3_clean": 0.842
+        },
+        "total_live_difficulty_changes": 518,
+        "fairness_policy_violations": 0,
+        "mean_personalization_bias_reduction_s": 0.686
+      }
+    }
+  },
+  "human_playtest_status": {
+    "completed_human_sessions": 0,
+    "note": "Simulated closeness and bot pass/defense rates do not prove subjective human enjoyment or fairness; opt-in human playtests with Likert fairness/enjoyment ratings are required separately."
+  }
+}
