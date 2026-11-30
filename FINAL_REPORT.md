@@ -24,8 +24,8 @@ Two kinds of tests ran:
 
 **Runtime performance:**
 
-- **Decision time per tactical driver:** p50 / p99 per decision, measured in the Python simulator, ranges from 0.001 / 0.003 ms (Scripted) to 3.8 / 7.5 ms (neural). See section 2. The 30 Nov benchmark runs ONNX single-threaded, so part of the drop from 5.5 / 12.0 ms is the measurement setup, not the model.
-- **Unity parity:** both ONNX ensembles match the Python models to a maximum error of 1.1e-6 (re-checked after the 30 Nov retrain).
+- **Decision time per tactical driver:** p50 / p99 per decision, measured in the Python simulator, ranges from 0.001 / 0.003 ms (Scripted) to 3.4 / 7.8 ms (neural). See section 2. The benchmark runs ONNX single-threaded, so part of the drop from the earlier 5.5 / 12.0 ms is the measurement setup, not the model.
+- **Unity parity:** both ONNX ensembles match the Python models to a maximum error of 1.1e-6 (re-checked after the 30 Nov retrain; the PR #1 retrain reports 4.8e-7 for the tactical model and 9.5e-7 for M01).
 - **Not measured:** in-game frame time and inference time in Unity.
 
 ## 2. Comparing algorithms and configurations
@@ -45,25 +45,25 @@ Each row adds one change to the row above. Values are per race, for 3 races.
 | + Rejoin line to brake | 39 / 4 / 15 | 23 / 0 / 0 | 91 / 0 / 0 | No benefit; dropped |
 | 4 m follow gap on straights | — | — | — | Cancelled after 95 s: too many crashes |
 
-**Smoke races on the final build (new physics, 5 laps, 1 race each):**
+**Smoke races on the final build (22 cars, Monza, 5 laps, 1 race each, after merging PR #1):**
 
-| Tactical driver | Resets | Resets after lap 1 |
-|---|---|---|
-| World Model (neural), the default | 3 | 0 |
-| Lattice | 3 | 0 |
+| Tactical driver | Resets | Resets after lap 1 | Passes |
+|---|---|---|---|
+| World Model (neural), the default | 0 | 0 | 21 |
+| Lattice | 4 (all at the first chicane) | 0 | 29 |
 
-One race per mode is not enough to rank them. Both ran before the 30 Nov retrain of the tactical model.
+One race per mode is not enough to rank them.
 
-### Tactical drivers (Python simulator, fixed difficulty; teammate's 30 Nov run)
+### Tactical drivers (Python simulator, fixed difficulty; teammate's PR #1 run, 30 Nov)
 
 | Driver | Clean pass rate | Clean defence rate | Contact rate | Latency p50 / p99 (ms) |
 |---|---|---|---|---|
 | Scripted | 37.4% | 37.6% | 6.57% | 0.001 / 0.003 |
-| Non-interactive lookahead | 37.6% | 41.9% | 1.76% | 0.8 / 1.5 |
-| World Model (template) | 31.5% | 54.7% | 2.04% | 3.2 / 6.2 |
-| World Model (neural), retrained 30 Nov | 32.1% | 60.2% | 1.76% | 3.8 / 7.5 |
+| Non-interactive lookahead | 37.6% | 41.9% | 1.76% | 0.7 / 1.1 |
+| World Model (template) | 31.5% | 54.7% | 2.04% | 2.6 / 5.2 |
+| World Model (neural), retrained in PR #1 | 31.0% | 60.2% | 1.94% | 3.4 / 7.8 |
 
-The world-model drivers defend best and keep contact as low as the lookahead, at a small cost in passing.
+The world-model drivers defend best, at a small cost in passing. The neural driver's contact rate (1.94%) is slightly above the lookahead's (1.76%) and below the template's.
 
 ### Adaptation planners (Python simulator, 30 Nov run)
 
@@ -72,8 +72,8 @@ Band error is the gap between the AI's pace and the player's target pace band, i
 | Planner | Competitive: band error (s) | Adaptive training: band error (s) | Fairness violations |
 |---|---|---|---|
 | Fixed default | 2.450 | 2.450 | 0 |
-| Rule-based | 2.033 | 1.877 | 0 |
-| Predictive MPC | **1.553** | **1.435** | 0 |
+| Rule-based | 1.968 | 1.810 | 0 |
+| Predictive MPC | **1.550** | **1.423** | 0 |
 
 The MPC planner matches player pace best in both modes with no fairness violations. In competitive mode it makes no live changes, as the lock requires.
 
@@ -86,7 +86,7 @@ The MPC planner matches player pace best in both modes with no fairness violatio
 | Tow modelled per lane (Lattice) | Planner thought pulling out kept the tow, so cars left it 12–19 m back | 17 planner cases pass |
 | Stronger, wider tow and DRS (shared physics) | Tow too weak to pass on short straights | Drag cut 0.25 → 0.42, DRS 0.10 → 0.46, band 1.0 s / 2.0 m → 1.2 s / 2.6 m |
 | Neural tactical response model | Defences didn't react to the attacker's likely move | Clean defence rate 41.9% → 60.2% (simulator) |
-| Duel collector and retrained response model (teammate, 30 Nov) | Response model needed more duel examples | Defence 59.6% → 60.2%, pass 32.6% → 32.1% (simulator); parity re-checked |
+| Duel collector and retrained response model (teammate, 30 Nov) | Response model needed more duel examples | Defence 59.6% → 60.2%, pass 32.6% → 31.0% after the PR #1 retrain (simulator); parity re-checked |
 | Re-calibrated pace limits | Top difficulty overshot corners and got slower lap by lap | Fastest grip 1.70 → 1.52 |
 
 ## 4. Technical documentation
@@ -131,7 +131,7 @@ Use the 1- or 2-lap race option to keep the demo short.
 **Results:**
 
 - **Safety:** the path-conflict check removed resets after lap 1 in all three races and cut lap-1 resets to 6/1/1.
-- **Tactics:** in simulation the neural world-model driver has the best defence rate (60.2%) and the lowest contact rate (1.76%).
+- **Tactics:** in simulation the neural world-model driver has the best defence rate (60.2%), with a contact rate of 1.94%.
 - **Adaptation:** in simulation predictive MPC cuts pace-band error by 37% against the fixed default (2.45 → 1.55 s), with no fairness violations.
 - **Models in Unity:** both learned ensembles run in Unity with Python–Unity parity verified.
 
@@ -156,7 +156,7 @@ The race weekend, saves and extra circuits were added on the `polishing` branch 
 | Consent and research export | Off by default, opt-in, pseudonymised | Not implemented | Human data can't be collected under the stated rules |
 | Circuits | 3 baked circuits with reference calibration | *Done in Unity:* Monza, Hanoi-style street circuit, oval. Hanoi and the oval have no M02 table; M02 interpolates a Unity pace sweep there (5 levels x 3 clean laps) and reports them as unsupported, so the planner uses its fallback | Before the sweep, preset qualifying times there were 6–12 s too slow (generic curve) |
 | Season | 19–22 weekends with standings | One weekend at a time; points per race only | No championship context |
-| M02 calibration | Matches the shipped driver and physics | Monza table rebuilt 30 Nov; its clean-air rows rest on 3 samples at 3 of 11 difficulty levels, the rest interpolated. The track reference lap (Monza 43.0 s) is only the normalisation constant for player pace; the planner's target lap times cancel it out, so it does not bias proposals | Thin Monza data; no table for the new circuits |
+| M02 calibration | Matches the shipped driver and physics | Monza table rebuilt 30 Nov; its clean-air rows rest on a Unity pace sweep of 5 difficulty levels with 3 clean laps each, the rest interpolated. The track reference lap (Monza 43.0 s) is only the normalisation constant for player pace; the planner's target lap times cancel it out, so it does not bias proposals | Thin Monza data; no table for the new circuits |
 | Telemetry records | Run manifest, session and lap records, schema-checked | Record types exist; output is a text log, CSVs and the weekend save, with no manifest or schema checks | Runs can't be reproduced from the files alone |
 | Assemblies | 12 assemblies and an explicit composition root | One assembly; services built inside `RaceManager` | The compiler can't enforce dependency rules |
 | Unity evaluation and bots | Batch runners, scenario assertions, player bots in Unity | Batch and end-to-end scripts in `Unity/AgentScripts/` (need the Unity Pipeline CLI); bots only in the simulator | No player bots in Unity |
