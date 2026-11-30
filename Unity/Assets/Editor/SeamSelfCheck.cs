@@ -168,7 +168,6 @@ public static class SeamSelfCheck
         Check(tow.Throttle == 1f && tow.Drs, "closing slowly in the tow keeps full throttle and DRS (race 28)");
         Check(DrivingSafetyFilter.Apply(full, 60f, 0.5f, 25f).Throttle <= 0.2f, "1.2 s to contact: the car lifts");
         Check(DrivingSafetyFilter.Apply(full, 60f, 0.4f, 40f).Brake > 0f, "0.6 s to contact: the car brakes");
-
         // Learned caps (race 23): a share of the corner limit, approach included, floored, lowered by a cap, raised per lap.
         var caps = new CornerMemory(100, 500f);
         Check(caps.CapAt(300f, 0.9f) && caps.Scale[60] == 0.9f && caps.Scale[52] == 0.9f && caps.Scale[51] == 1f,
@@ -223,78 +222,14 @@ public static class SeamSelfCheck
     }
 
     /// <summary>A steering-lock speed cap lowers that point of the AI's own speed profile, and the braking pass reaches it.</summary>
-    /// <summary>v1.2 D04 lookahead duel cases. Pure: the forecasts are fixed numbers, no scene.</summary>
+    /// <summary>v1.2 D04 lattice duel cases (Editor/LatticeCases.cs). Pure, no scene.</summary>
     private static void CheckTactics()
     {
-        float t = TacticalWorldModel.TimeTo(d => 50f, v => 0f, d => 1f, 0f, 50f, 100f, 1000f);
-        Check(Mathf.Abs(t - 2f) < 0.06f, "world model: 100 m at a steady 50 m/s takes 2 s");
-        Check(Mathf.Abs(TacticalWorldModel.TimeTo(d => 50f, v => 0f, d => 1f, 990f, 50f, 40f, 1000f) - 1f) < 0.06f, "world model wraps the start line");
-        Check(TacticalWorldModel.TimeTo(d => 50f, v => 0f, d => 0.5f, 0f, 50f, 100f, 1000f) < t - 0.5f, "a shorter lane (stretch < 1) is quicker");
-
-        var id = new OpponentIdentity("duel", 0f, 0.5f, Color.white, 0.5f, 1f, 0f); // patience 0: attacks on any predicted gain
-        TacticalContext Duel() => new TacticalContext
-        {
-            Now = 10f, SpeedMs = 60f, SplineM = 100f, LoopM = 2000f, CurrentSide = 0f, BrakeDecelMs2 = 28f, Lap = 1,
-            LeftFree = true, LineFree = false, RightFree = true, LeftClear = true, LineClear = false, RightClear = true,
-            HasAhead = true, GapAheadM = 8f, AheadSpeedMs = 55f, AheadSide = 0f, CornerSide = 1f, BrakeInM = 80f, CornerExitM = 300f,
-            SelfTime = (side, late, to) => side > 0f && late ? 3.0f : 3.5f, // down the inside, braking later, it gets to the exit first
-            AheadTime = to => 3.3f,
-            BehindTime = (side, late, to) => 9f,
-        };
-        var attacker = new LookaheadTacticalDriver(id);
-        TacticalDecision d1 = attacker.Decide(Duel());
-        Check(d1.Started && d1.Maneuver == Maneuver.AttackInside && d1.Side == 1f && d1.Late, $"faster into the corner with the inside free: attack the inside ({d1.Reason})");
-        TacticalContext held = Duel();
-        held.Now = 10.1f;
-        Check(attacker.Decide(held).Maneuver == Maneuver.AttackInside, "a committed attack is held");
-        held.RightClear = false;
-        Check(attacker.Decide(held).Maneuver == Maneuver.BackOut, "a committed attack backs out when the inside closes");
-
-        TacticalContext noRoom = Duel();
-        noRoom.RightFree = false;
-        Check(new LookaheadTacticalDriver(id).Decide(noRoom).Maneuver != Maneuver.AttackInside, "no room on the inside: no inside attack");
-        TacticalContext apex = Duel(); // race 30: at the apex no braking zone is ahead; it read as a straight
-        apex.CornerSide = 0f;
-        apex.InCorner = true;
-        Check(!new LookaheadTacticalDriver(id).Decide(apex).Started, "in a corner past its braking zone: no new maneuver");
-        TacticalContext lapOne = Duel(); // races 31-34: lap-1 pile-ups after the first chicane
-        lapOne.Calm = true;
-        Check(!new LookaheadTacticalDriver(id).Decide(lapOne).Started, "opening-lap calm zone: no new maneuver");
-        TacticalContext noAbort = Duel(); // closing 40 m/s needs 1600 / (2 * 0.8 * 28) = 36 m of the 25 m there is
-        noAbort.SpeedMs = 80f;
-        noAbort.AheadSpeedMs = 40f;
-        noAbort.GapAheadM = 30f;
-        Check(new LookaheadTacticalDriver(id).Decide(noAbort).Maneuver != Maneuver.AttackInside, "a late inside attack with no way to back out is rejected");
-        TacticalContext small = Duel();
-        small.AheadTime = to => 3.1f; // 0.1 s predicted gain
-        var patient = new LookaheadTacticalDriver(new OpponentIdentity("calm", 0f, 0.5f, Color.white, 0.5f, 0.5f, 1f));
-        Check(patient.Decide(small).Maneuver != Maneuver.AttackInside, "a patient driver needs a bigger predicted gain");
-
-        // Defence: the car 10 m behind would reach the exit first down the inside; covering it leaves it no better way.
-        TacticalContext Chased() => new TacticalContext
-        {
-            Now = 20f, SpeedMs = 60f, SplineM = 100f, LoopM = 2000f, CurrentSide = 0f, BrakeDecelMs2 = 28f, Lap = 1,
-            LeftFree = true, LineFree = true, RightFree = true, LeftClear = true, LineClear = true, RightClear = true, LineMergeFree = true,
-            HasBehind = true, GapBehindM = 10f, BehindSpeedMs = 62f, CornerSide = 1f, BrakeInM = 100f, CornerExitM = 300f,
-            SelfTime = (side, late, to) => side > 0f ? 3.1f : 3.0f,
-            AheadTime = to => 9f,
-            BehindTime = (side, late, to) => side > 0f && late ? 2.9f : 3.4f,
-        };
-        var defender = new LookaheadTacticalDriver(id);
-        TacticalDecision dd = defender.Decide(Chased());
-        Check(dd.Started && dd.Maneuver == Maneuver.DefendInside && dd.Side == 1f, $"a threatened car covers the inside ({dd.Reason})");
-        TacticalContext exit = Chased();
-        exit.Now = 22f;
-        exit.SplineM = 320f;
-        exit.CurrentSide = 1f;
-        Check(defender.Decide(exit).Ended, "the defence ends at the corner exit");
-        TacticalContext again = Chased();
-        again.Now = 23f;
-        again.SplineM = 120f;
-        Check(defender.Decide(again).Maneuver == Maneuver.HoldLine, "one defensive move per corner");
-        TacticalContext calm = Chased();
-        calm.BehindTime = (side, late, to) => 3.5f; // no threat
-        Check(new LookaheadTacticalDriver(id).Decide(calm).Maneuver == Maneuver.HoldLine, "no threat behind: no defence");
+        LatticeCases.Run(Check);
+        // Path conflict (lattice races 1-3, first chicane): a car 5 m right of the line, the line sweeping right toward the edge.
+        System.Func<float, float> sweep = s => Mathf.Lerp(2f, 4.4f, Mathf.InverseLerp(300f, 340f, s));
+        Check(AIDriver.PathsMeet(sweep, 300f, 40f, 5f, 0f, 65f, 7f), "path conflict: lanes that converge at the track edge meet");
+        Check(!AIDriver.PathsMeet(s => 0f, 300f, 40f, 4f, 0f, 65f, 7f), "path conflict: parallel lanes 4 m apart on a straight do not");
     }
 
     private static void CheckSpeedCap()

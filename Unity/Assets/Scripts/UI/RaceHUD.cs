@@ -113,10 +113,11 @@ namespace F1Racing.UI
             if (GameModeManager.AIOpponents)
             {
                 // v1.2: compare the D04 variants at the same difficulty and physics. The grid is built with it, so reload.
-                if (GUI.Button(new Rect(x, y, cw, 32f), RaceSettings.LookaheadTactics ? "AI tactics: lookahead (plans attacks and defence)"
-                                                                                    : "AI tactics: scripted (baseline)", _button))
+                string tactics = RaceSettings.Tactics == TacticsMode.Lattice ? "AI tactics: lattice (lanes across the track)"
+                               : "AI tactics: scripted (baseline)";
+                if (GUI.Button(new Rect(x, y, cw, 32f), tactics, _button))
                 {
-                    RaceSettings.LookaheadTactics = !RaceSettings.LookaheadTactics;
+                    RaceSettings.Tactics = RaceSettings.Tactics == TacticsMode.Lattice ? TacticsMode.Scripted : TacticsMode.Lattice;
                     GameModeManager.ReloadScene();
                 }
                 y += 46f;

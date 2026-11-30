@@ -10,6 +10,9 @@ namespace F1Racing.Race
     public enum RacePhase { Menu, Countdown, Racing, Finished }
 
     /// <summary>Menu choices. Static so they survive the scene reload that restarts a race.</summary>
+    /// <summary>v1.2 D04 tactical variants: scripted baseline, lattice of lanes across the track.</summary>
+    public enum TacticsMode { Scripted, Lattice }
+
     public static class RaceSettings
     {
         public const int Laps = 3;
@@ -27,8 +30,8 @@ namespace F1Racing.Race
         public static bool SkipMenu;
         /// <summary>Ghost cars: no car-to-car collisions (all cars, human and AI alike). Locked at the start like difficulty.</summary>
         public static bool Ghost = false;
-        /// <summary>v1.2 D04 variant for every AI: the lookahead planner, or off for the scripted baseline (to compare). Set at grid build.</summary>
-        public static bool LookaheadTactics = true;
+        /// <summary>v1.2 D04 variant for every AI (scripted baseline to compare against). Set at grid build.</summary>
+        public static TacticsMode Tactics = TacticsMode.Lattice;
         /// <summary>Unnamed physics layer the cars are moved to so their mutual collisions can be switched off.</summary>
         public const int CarLayer = 8;
 
@@ -206,7 +209,7 @@ namespace F1Racing.Race
             _log = new RaceLog();
             _log.Event($"race settings locked: laps={RaceSettings.Laps} difficulty={RaceSettings.DifficultyNames[RaceSettings.DifficultyIndex]} " +
                        $"({RaceSettings.Difficulty:F2}, manual) cars={_entries.Count} ghost={RaceSettings.Ghost} " +
-                       $"tactics={(RaceSettings.LookaheadTactics ? "lookahead" : "scripted")}");
+                       $"tactics={RaceSettings.Tactics.ToString().ToLowerInvariant()}");
             ApplyGhost(RaceSettings.Ghost);
             string spec = _entries[0].Car.PhysicsSpecKey();
             bool sameSpec = _entries.TrueForAll(e => e.Car.PhysicsSpecKey() == spec);
