@@ -59,20 +59,27 @@ namespace F1Racing.UI
             if (TrackMeshStale)
                 Debug.LogError("Track meshes do not match the track layout: run Tools > Track > Rebuild Monza Track in the editor.");
 
-            bool sweep = PaceSweep.ConsumeRequest(); // always consumed, so a stale request can't fire later
-            bool collecting = !sweep && TacticalDuelCollector.PrepareSceneLoad();
+            // Weekend sessions (G07): practice and the hub have the player alone; qualifying and the race have the full field.
+            SessionMode session = WeekendFlow.Active ? WeekendFlow.Mode : SessionMode.QuickRace;
+            bool weekend = session != SessionMode.QuickRace;
+            bool sweep = PaceSweep.ConsumeRequest() && !weekend; // always consumed, so a stale request can't fire later
+            bool collecting = !sweep && !weekend && TacticalDuelCollector.PrepareSceneLoad();
             F1CarController player = null, second = null;
             foreach (F1CarController car in Object.FindObjectsByType<F1CarController>(FindObjectsInactive.Include))
                 if (car.controlMode == ControlMode.Player1_WASD) player = car; else second = car;
             // The menu decides, not the saved scene: an AI-only race switches the player car off (2-player needs it on).
-            if (player != null) player.gameObject.SetActive(RaceSettings.HumanPlayer || !AIOpponents);
+            if (player != null) player.gameObject.SetActive(weekend || RaceSettings.HumanPlayer || !AIOpponents);
+            bool spawnAI = weekend ? session == SessionMode.Qualifying || session == SessionMode.WeekendRace : AIOpponents || sweep || collecting;
+            if (weekend && !spawnAI && second != null) second.gameObject.SetActive(false); // no parked P2 car in practice
 
             foreach (F1CarController car in Object.FindObjectsByType<F1CarController>())
                 if (car.GetComponent<TrackProgress>() == null) car.gameObject.AddComponent<TrackProgress>().track = track;
 
-            if ((AIOpponents || sweep || collecting) && second != null) // before the minimap so it sees the clones
+            if (spawnAI && second != null) // before the minimap so it sees the clones
             {
-                AIGrid grid = AIGrid.Create(track, player, second, RaceSettings.Opponents, RaceSettings.Difficulty, sweep);
+                // Weekend: the AI is built at the difficulty the governor approved and the policy locked before qualifying.
+                float difficulty = weekend ? WeekendFlow.Wk.Policy.AcceptedDifficulty : RaceSettings.Difficulty;
+                AIGrid grid = AIGrid.Create(track, player, second, RaceSettings.Opponents, difficulty, sweep);
                 if (!sweep)
                 {
                     RacingLineView.Create(track, grid.Drivers[0]);
@@ -91,6 +98,8 @@ namespace F1Racing.UI
                 RaceHUD.Create(race);
                 if (collecting) TacticalDuelCollector.Attach(race);
             }
+
+            WeekendFlow.SceneLoaded(); // the session the last weekend action chose is now built
 
             if (FunMode)
             {

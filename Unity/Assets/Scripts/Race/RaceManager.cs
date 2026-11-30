@@ -91,6 +91,8 @@ namespace F1Racing.Race
         public int BrakingMoveViolations;
         public float PenaltyS;
         public bool CurrentLapValid = true;
+        /// <summary>Another car was close ahead during this lap (practice/qualifying evidence label only).</summary>
+        public bool TrafficThisLap;
         public bool JumpStart;
         public bool BlueFlag, YellowAhead, DrsEligible;
         public readonly bool[] DrsZoneEligible = new bool[RaceRules.Zones.Length];
@@ -164,6 +166,12 @@ namespace F1Racing.Race
         private const float FlushIntervalS = 2f, FinishTimeoutS = 60f;
 
         public RacePhase Phase { get; private set; } = RacePhase.Menu;
+        /// <summary>QuickRace is the original flow; the others are race-weekend sessions (WeekendFlow).</summary>
+        public SessionMode Session { get; private set; } = SessionMode.QuickRace;
+        /// <summary>Practice clock (s) left; NaN outside practice.</summary>
+        public float PracticeTimeLeft => Session == SessionMode.Practice && Phase == RacePhase.Racing ? Mathf.Max(0f, WeekendFlow.PracticeLengthS - RaceTime) : float.NaN;
+        /// <summary>Qualifying: cars in release order (the order they left the grid).</summary>
+        public IReadOnlyList<RaceEntry> ReleaseOrder => _releaseOrder;
         public IReadOnlyList<RaceEntry> Standings => _order;
         public RaceEntry Player { get; private set; }
         public float RaceTime => Phase == RacePhase.Racing || Phase == RacePhase.Finished ? (float)(Time.timeAsDouble - _startTime) : 0f;
@@ -207,6 +215,9 @@ namespace F1Racing.Race
         private readonly RaceEntry[] _detectCar = new RaceEntry[RaceRules.Zones.Length];
         private readonly List<(RaceEntry entry, float crossTime)> _zoneCrossings = new List<(RaceEntry, float)>(24);
         private float _prevRulesTime;
+        private readonly List<RaceEntry> _releaseOrder = new List<RaceEntry>();
+        private const float QualiTrafficAheadM = 40f;
+        private bool _qualiTraffic;
 
         public static RaceManager Create(IEnumerable<F1CarController> cars, float lapLength)
         {
@@ -229,8 +240,16 @@ namespace F1Racing.Race
             rm._order.AddRange(rm._entries);
             foreach (RaceEntry e in rm._entries) // AIGrid places the AI in slots 1..n; humans take slot 0 (and 1 in 2P)
                 if (e.IsHuman) PlaceOnGrid(e.Car, e.Car.controlMode == ControlMode.Player1_WASD ? 0 : 1);
+            rm.Session = WeekendFlow.Active ? WeekendFlow.Mode : SessionMode.QuickRace;
+            if (rm.Session == SessionMode.WeekendRace) rm.PlaceQualifyingGrid();
             rm.Hold();
-            if (RaceSettings.SkipMenu) rm.StartCountdown();
+            switch (rm.Session)
+            {
+                case SessionMode.Practice: rm.StartPractice(); break;
+                case SessionMode.Qualifying: rm.StartQualifying(); break;
+                case SessionMode.WeekendRace: rm.StartCountdown(); break;
+                case SessionMode.QuickRace: if (RaceSettings.SkipMenu) rm.StartCountdown(); break;
+            }
             return rm;
         }
 
@@ -244,18 +263,10 @@ namespace F1Racing.Race
             _lightsOutAt = _countdownStart + 5.0 + Random.Range(0.4f, 1.4f);
 
             _log = new RaceLog();
-            _policy = new ChallengePolicyService();
-            _policy.ConfigureMode(RaceSettings.ChallengeMode);
-            _policy.ConfirmAndLockPreQualifying(RaceSettings.Difficulty);
-            _policy.BeginSession(SessionType.Race, $"Race-{System.DateTime.UtcNow:HHmmss}", RaceSettings.Laps);
-            _governor = new FairnessGovernor();
-            _applier = new DifficultyConfigApplier(_policy);
-            _qualityGate = new ObservationQualityGate();
-            _profileEstimator = new PlayerProfileEstimator();
-            _mpcPlanner = new MPCChallengePlanner(ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace);
+            CreateServices();
 
-            _log.Event($"race settings locked: laps={RaceSettings.Laps} difficulty={RaceSettings.DifficultyNames[RaceSettings.DifficultyIndex]} " +
-                       $"({RaceSettings.Difficulty:F2}, {RaceSettings.ChallengeMode}) cars={_entries.Count} ghost={RaceSettings.Ghost} " +
+            _log.Event($"race settings locked: laps={RaceSettings.Laps} difficulty={(Session == SessionMode.QuickRace ? RaceSettings.DifficultyNames[RaceSettings.DifficultyIndex] : "weekend-locked")} " +
+                       $"({_policy.AcceptedDifficulty:F2}, {_policy.Mode}) session={Session} cars={_entries.Count} ghost={RaceSettings.Ghost} " +
                        $"tactics={RaceSettings.TacticalMode} neural={(ModelRegistry.TacticalResponseEnsemble != null ? $"loaded({ModelRegistry.TacticalResponseEnsemble.MemberCount}x)" : "fallback")}");
             ApplyGhost(RaceSettings.Ghost);
             string spec = _entries[0].Car.PhysicsSpecKey();
@@ -274,6 +285,164 @@ namespace F1Racing.Race
                 e.Car.Command = default;
                 e.Car.ExternalControl = false;
             }
+        }
+
+        /// <summary>
+        /// Policy stack for this session. Quick race: its own, locked at the menu difficulty. Weekend: the weekend's
+        /// (locked before qualifying by the player's confirmation; never relocked or changed here).
+        /// </summary>
+        private void CreateServices()
+        {
+            WeekendSessionController wk = Session != SessionMode.QuickRace ? WeekendFlow.Wk : null;
+            if (wk != null)
+            {
+                _policy = wk.Policy;
+                _governor = wk.Governor;
+                _applier = wk.Applier;
+                _qualityGate = wk.QualityGate;
+                _profileEstimator = wk.ProfileEstimator;
+            }
+            else
+            {
+                _policy = new ChallengePolicyService();
+                _policy.ConfigureMode(RaceSettings.ChallengeMode);
+                _policy.ConfirmAndLockPreQualifying(RaceSettings.Difficulty);
+                _policy.BeginSession(SessionType.Race, $"Race-{System.DateTime.UtcNow:HHmmss}", RaceSettings.Laps);
+                _governor = new FairnessGovernor();
+                _applier = new DifficultyConfigApplier(_policy);
+                _qualityGate = new ObservationQualityGate();
+                _profileEstimator = new PlayerProfileEstimator();
+            }
+            _mpcPlanner = new MPCChallengePlanner(ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace);
+        }
+
+        /// <summary>Weekend race: every car on the slot it qualified for (WeekendFlow.Grid, G14 fallback applied).</summary>
+        private void PlaceQualifyingGrid()
+        {
+            int next = WeekendFlow.Grid.Count;
+            foreach (RaceEntry e in _entries)
+            {
+                int slot = WeekendFlow.GridSlotOf(e.Name);
+                PlaceOnGrid(e.Car, slot >= 0 ? slot : next++); // a car missing from the grid starts at the back
+            }
+        }
+
+        /// <summary>Free practice: the player alone, no lights; the clock runs from now. Laps feed the weekend evidence.</summary>
+        private void StartPractice()
+        {
+            _log = new RaceLog();
+            Phase = RacePhase.Racing;
+            _startTime = Time.timeAsDouble;
+            _log.Event($"practice {WeekendFlow.Wk.Stage}: {WeekendFlow.PracticeLengthS:F0} s, player only");
+            foreach (RaceEntry e in _entries)
+            {
+                e.LapStartTime = 0f;
+                if (!e.IsHuman) continue;
+                e.Car.Command = default;
+                e.Car.ExternalControl = false;
+            }
+        }
+
+        /// <summary>
+        /// Qualifying (architecture A6): one run per car, every car on the same physics. Cars leave the grid
+        /// WeekendFlow.QualifyingReleaseGapS apart in grid order, run an out-lap, then one timed flying lap.
+        /// </summary>
+        private void StartQualifying()
+        {
+            CreateServices(); // the weekend's: already locked, nothing is written
+            _log = new RaceLog();
+            _log.Event($"qualifying: {_entries.Count} cars, difficulty {_policy.AcceptedDifficulty:F2} (locked={_policy.CompetitiveLockActive})");
+            Phase = RacePhase.Racing;
+            _startTime = Time.timeAsDouble;
+            CatmullRomSpline spline = _entries[0].Progress.track.Spline;
+            float BehindLine(RaceEntry e) => Mathf.Repeat(F1TrackGenerator.StartLineDistance - spline.Samples[spline.FindNearestSampleIndex(e.Car.transform.position)].Distance, _lapLength);
+            _releaseOrder.AddRange(_entries);
+            _releaseOrder.Sort((a, b) => BehindLine(a).CompareTo(BehindLine(b))); // pole slot first
+            for (int i = 0; i < _releaseOrder.Count; i++)
+            {
+                _releaseOrder[i].ReactionS = i * WeekendFlow.QualifyingReleaseGapS;
+                _releaseOrder[i].LapStartTime = _releaseOrder[i].ReactionS;
+                if (_releaseOrder[i].Driver != null) _releaseOrder[i].Driver.Log = _log;
+            }
+        }
+
+        /// <summary>Qualifying: a human leaves the grid at its release time like everyone else.</summary>
+        private void ReleaseHumansForQualifying()
+        {
+            foreach (RaceEntry e in _entries)
+                if (e.IsHuman && e.Car.ExternalControl && RaceTime >= e.ReactionS)
+                {
+                    e.Car.Command = default;
+                    e.Car.ExternalControl = false;
+                }
+        }
+
+        private bool PlayerMidLap() => Player != null && Player.Progress.RaceProgress > 0f && RaceTime - Player.LapStartTime > 3f;
+
+        /// <summary>Practice ends (player button or clock). An unfinished lap is reported as such, never timed.</summary>
+        public bool EndPractice(bool clockExpired)
+        {
+            if (Session != SessionMode.Practice || Phase != RacePhase.Racing) return false;
+            bool midLap = PlayerMidLap();
+            Phase = RacePhase.Finished;
+            Hold();
+            _log?.Event($"practice ended ({(clockExpired ? "clock" : "player")}), unfinished lap: {midLap}");
+            _log?.Flush();
+            return WeekendFlow.EndPractice(clockExpired, midLap);
+        }
+
+        /// <summary>"Skip remaining practice" from inside a running session (ends this one early).</summary>
+        public bool SkipRemainingPractice()
+        {
+            if (Session != SessionMode.Practice || Phase != RacePhase.Racing) return false;
+            bool midLap = PlayerMidLap();
+            Phase = RacePhase.Finished;
+            Hold();
+            _log?.Event($"practice ended (skip remaining), unfinished lap: {midLap}");
+            _log?.Flush();
+            return WeekendFlow.SkipRemainingPractice(midLap);
+        }
+
+        private void EndQualifying()
+        {
+            Phase = RacePhase.Finished;
+            var entries = new List<QualifyingEntry>(_releaseOrder.Count);
+            LapSummary playerLap = default;
+            playerLap.ObservationId = $"{WeekendFlow.Wk.WeekendId}-Q-player";
+            playerLap.SourceSession = SessionType.Qualifying;
+            playerLap.Quality = ObservationQuality.Missing;
+            playerLap.RawLapTimeS = float.NaN;
+            foreach (RaceEntry e in _releaseOrder)
+            {
+                bool hasTime = e.LapTimes.Count >= WeekendFlow.QualifyingLaps;
+                var q = new QualifyingEntry
+                {
+                    Name = e.Name,
+                    IsPlayer = e == Player,
+                    HasTime = hasTime,
+                    Valid = hasTime && e.LapValid[WeekendFlow.QualifyingLaps - 1],
+                    LapS = hasTime ? e.LapTimes[WeekendFlow.QualifyingLaps - 1] : 0f,
+                };
+                entries.Add(q);
+                _log.Event($"  qualifying {e.Name}: {(hasTime ? RaceStandings.FormatTime(q.LapS) + (q.Valid ? "" : " (deleted)") : "no time")}");
+                if (e != Player || !hasTime) continue;
+                playerLap = new LapSummary
+                {
+                    ObservationId = $"{WeekendFlow.Wk.WeekendId}-Q-player",
+                    TrackId = WeekendFlow.TrackId,
+                    SourceSession = SessionType.Qualifying,
+                    LapIndex = WeekendFlow.QualifyingLaps,
+                    RawLapTimeS = q.LapS,
+                    ReferenceLapTimeS = WeekendFlow.TrackRefLapS,
+                    Quality = ObservationQualityGate.ClassifyLap(q.Valid, true, !q.Valid, _qualiTraffic, false, false),
+                    HadTraffic = _qualiTraffic,
+                    HadIncident = !q.Valid,
+                    TrackLimitInvalid = !q.Valid,
+                };
+            }
+            WeekendFlow.CompleteQualifying(entries, playerLap);
+            _log.Event($"qualifying classified; grid: {string.Join(" ", WeekendFlow.Grid.ConvertAll(g => g.Name))}");
+            _log.Flush();
         }
 
         /// <summary>A fixed per-driver start reaction, 0.20-0.35 s (about a human's), so AI starts are repeatable.</summary>
@@ -462,6 +631,7 @@ namespace F1Racing.Race
                     float ahead = _lapLength - behind;                              // o is this far ahead of e on track
                     // Slipstream (same rule for every car): o is ahead of e on the road, within SlipstreamGapS and roughly in line.
                     slip = Mathf.Max(slip, RaceRules.SlipstreamFactor(ahead / Mathf.Max(e.Speed, 10f), Mathf.Abs(o.Lateral - e.Lateral)));
+                    if (ahead < QualiTrafficAheadM) e.TrafficThisLap = true;
                     if (behind > 0.5f && behind <= RaceRules.WeavingThreatGapM) closeChaser = true;
                     if (behind <= RaceRules.BrakingMoveThreatGapM || ahead <= 6f) closeBrakingRival = true;
                     if (o.Progress.RaceProgress - e.Progress.RaceProgress > _lapLength * 0.5f && behind < Mathf.Max(o.Speed, 10f) * RaceRules.BlueFlagGapS)
@@ -538,6 +708,18 @@ namespace F1Racing.Race
             {
                 _lightsShown = LightsOn;
                 _flags.SetStartLights(LightsOn);
+            }
+            if (Phase == RacePhase.Racing && Session == SessionMode.Practice && RaceTime >= WeekendFlow.PracticeLengthS)
+                EndPractice(clockExpired: true);
+            if (Phase == RacePhase.Racing && Session == SessionMode.Qualifying)
+            {
+                ReleaseHumansForQualifying();
+                float lastRelease = (_releaseOrder.Count - 1) * WeekendFlow.QualifyingReleaseGapS;
+                if (AllFinished() || RaceTime > lastRelease + WeekendFlow.QualifyingLaps * WeekendFlow.TrackRefLapS * 1.6f)
+                {
+                    EndQualifying();
+                    return;
+                }
             }
             if (Phase == RacePhase.Racing)
             {
@@ -652,6 +834,19 @@ namespace F1Racing.Race
             _log.Event($"{e.Name} completed lap {e.Progress.Laps}: {RaceStandings.FormatTime(lapTime)}" +
                        (e.CurrentLapValid ? "" : " (deleted: track limits)"));
 
+            if (Session == SessionMode.Practice || Session == SessionMode.Qualifying)
+            {
+                if (Session == SessionMode.Practice && e.IsHuman) RecordPracticeLap(e, lapTime);
+                if (Session == SessionMode.Qualifying)
+                {
+                    if (e == Player && e.Progress.Laps == WeekendFlow.QualifyingLaps) _qualiTraffic = e.TrafficThisLap;
+                    if (e.Progress.Laps >= WeekendFlow.QualifyingLaps) Finish(e, now); // out-lap + one flying lap
+                }
+                e.CurrentLapValid = true;
+                e.TrafficThisLap = false;
+                return;
+            }
+
             // Designated player-lap boundary for O01 -> A02 -> A06 -> A10 -> A11 (locked in CompetitiveSeason, bounded in AdaptiveTraining).
             if (e.IsHuman && _policy != null && _mpcPlanner != null)
             {
@@ -659,7 +854,7 @@ namespace F1Racing.Race
                 bool hadIncident = !e.CurrentLapValid;
                 var lapSummary = new LapSummary
                 {
-                    ObservationId = $"human:{e.Progress.Laps}",
+                    ObservationId = Session == SessionMode.WeekendRace ? $"{WeekendFlow.Wk.WeekendId}-R-L{e.Progress.Laps}" : $"human:{e.Progress.Laps}",
                     TrackId = "MonzaScaled",
                     SourceSession = SessionType.Race,
                     LapIndex = e.Progress.Laps,
@@ -681,6 +876,7 @@ namespace F1Racing.Race
                 _log.Event($"adaptation boundary lap {e.Progress.Laps}: prop={prop.ProposedDifficulty:F3} ({prop.Source}) -> gov={approved.Outcome} ({approved.ReasonCode}) applied={applied} ({applyStatus})");
             }
             e.CurrentLapValid = true;
+            e.TrafficThisLap = false;
 
             if (!FlagOut && e.Progress.Laps >= RaceSettings.Laps)
             {
@@ -689,6 +885,30 @@ namespace F1Racing.Race
                 _log.Event($"chequered flag: {e.Name} wins in {RaceStandings.FormatTime(now)}");
             }
             if (FlagOut) Finish(e, now); // F1 rule: after the flag every car finishes at its next line crossing
+        }
+
+        /// <summary>A completed practice lap becomes weekend evidence, labelled by the quality gate (never a fabricated time).</summary>
+        private void RecordPracticeLap(RaceEntry e, float lapTime)
+        {
+            WeekendSessionController wk = WeekendFlow.Wk;
+            SessionType st = wk.Stage == WeekendStage.FP1Active ? SessionType.FP1 : wk.Stage == WeekendStage.FP2Active ? SessionType.FP2 : SessionType.FP3;
+            bool standing = e.Progress.Laps <= 1;
+            var lap = new LapSummary
+            {
+                ObservationId = $"{wk.WeekendId}-{st}-L{e.Progress.Laps}",
+                TrackId = WeekendFlow.TrackId,
+                SourceSession = st,
+                LapIndex = e.Progress.Laps,
+                RawLapTimeS = lapTime,
+                ReferenceLapTimeS = WeekendFlow.TrackRefLapS,
+                Quality = ObservationQualityGate.ClassifyLap(e.CurrentLapValid, true, !e.CurrentLapValid, e.TrafficThisLap, false, standing),
+                StandingStart = standing,
+                HadTraffic = e.TrafficThisLap,
+                HadIncident = !e.CurrentLapValid,
+                TrackLimitInvalid = !e.CurrentLapValid,
+            };
+            bool added = wk.QualityGate.TryAddLap(lap);
+            _log.Event($"  practice evidence {lap.ObservationId}: {lap.Quality} added={added}");
         }
 
         private void Finish(RaceEntry e, float now)
@@ -728,6 +948,8 @@ namespace F1Racing.Race
                 string key = TrackLearning.Key(track.Spline.TotalLength, F1Racing.Track.F1TrackGenerator.StartLineDistance, _entries[0].Car.PhysicsSpecKey());
                 _log.Event($"track learning: saved {TrackLearning.Save(key, caps)} capped line points");
             }
+            if (Session == SessionMode.WeekendRace)
+                WeekendFlow.CompleteRace(_order.ConvertAll(e => e.Name));
             _log.Flush();
         }
 

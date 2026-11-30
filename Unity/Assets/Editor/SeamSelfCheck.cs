@@ -500,6 +500,46 @@ public static class SeamSelfCheck
         }
     }
 
+    /// <summary>Weekend wiring (G07/G14/O03): grid fallback, no-time qualifying, active practice ending early, save restore.</summary>
+    private static void CheckWeekendFlow()
+    {
+        QualifyingEntry Q(string n, bool time, bool valid, float s) => new QualifyingEntry { Name = n, HasTime = time, Valid = valid, LapS = s };
+        var grid = WeekendFlow.ClassifyGrid(new List<QualifyingEntry>
+        {
+            Q("A", true, true, 41.2f), Q("B", false, false, 0f), Q("C", true, false, 39.0f), Q("D", true, true, 40.1f), Q("E", true, true, 41.2f),
+        });
+        Check(string.Join("", grid.ConvertAll(g => g.Name)) == "DAEBC",
+              "G14 grid: valid times fastest first (ties keep release order), then no-time/deleted laps in release order");
+
+        var wk = new WeekendSessionController("W02", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
+        Check(wk.StartCurrentPractice("run1") && wk.Stage == WeekendStage.FP1Active, "FP1 starts");
+        var clean = new LapSummary { ObservationId = "W02-FP1-L2", TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = 2, RawLapTimeS = 44f, ReferenceLapTimeS = 43f, Quality = ObservationQuality.Clean };
+        wk.QualityGate.TryAddLap(clean);
+        Check(wk.FinalizeActivePractice(true, true, "ended_by_player", "end1") && !wk.FinalizeActivePractice(true, true, "ended_by_player", "end1"),
+              "ending active practice early advances once");
+        SessionRecord fp1 = wk.GetRecord(SessionType.FP1);
+        Check(fp1.Status == SessionStatus.EndedEarly && fp1.ValidLapCount == 1 && fp1.HasIncompleteLap && wk.QualityGate.Laps.Count == 1,
+              "EndedEarly keeps the valid lap and records the unfinished one without a time");
+
+        // Save restore: an interrupted session restarts, the evidence and the lock survive.
+        var restored = new WeekendSessionController("W02", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
+        restored.Restore(WeekendStage.FP2Active, wk.Records, wk.QualityGate.Laps, false, 0f, default);
+        Check(restored.Stage == WeekendStage.FP2Menu && restored.GetRecord(SessionType.FP1).Status == SessionStatus.EndedEarly
+              && restored.QualityGate.Laps.Count == 1, "reload mid-FP2 restarts FP2 and keeps FP1's status and laps");
+        var locked = new WeekendSessionController("W03", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
+        locked.Restore(WeekendStage.RaceActive, new SessionRecord[0], new LapSummary[0], true, 0.8f, default);
+        Check(locked.Stage == WeekendStage.QualifyingReview && locked.Policy.CompetitiveLockActive && Mathf.Approximately(locked.Policy.AcceptedDifficulty, 0.8f),
+              "reload mid-race goes back to the qualifying review with the same locked difficulty");
+
+        // No qualifying time: missing, not a fabricated lap; the lock stays.
+        var nq = new WeekendSessionController("W04", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
+        nq.SkipRemainingPractice(false, "s");
+        nq.ConfirmDifficultyAndBeginQualifying(0.5f, null, 1f);
+        QualifyingReviewResult none = nq.CompleteQualifying(new LapSummary { ObservationId = "q", SourceSession = SessionType.Qualifying, Quality = ObservationQuality.Missing, RawLapTimeS = float.NaN }, 43f);
+        Check(!none.ObservationAccepted && none.LockPreserved && nq.QualityGate.Laps.Count == 0 && nq.Stage == WeekendStage.QualifyingReview,
+              "no-time qualifying adds no evidence and keeps the lock");
+    }
+
     /// <summary>Phase 5-6 checks: skippable practice, sector deduplication, competitive lock, qualifying review, M02/M03, MPC, and personalization.</summary>
     private static void CheckPolicyAndAdaptationPipeline()
     {
@@ -534,6 +574,9 @@ public static class SeamSelfCheck
         Check(lockedEval.Outcome == GovernorOutcome.Held && lockedEval.ReasonCode == FairnessReasonCodes.LockedCompetitiveSession,
               "FairnessGovernor holds proposals during locked competitive race");
         Check(!wk.Applier.TryApply(lockedEval, null, 20f, out _), "DifficultyConfigApplier refuses locked race writes");
+        Check(wk.CompleteRace("tok-finish") && !wk.CompleteRace("tok-finish") && wk.Stage == WeekendStage.WeekendComplete
+              && wk.GetRecord(SessionType.Race).Status == SessionStatus.Completed, "race completion ends the weekend once");
+        CheckWeekendFlow();
 
         // 2. Partial practice + sector deduplication + no fabricated incomplete laps.
         var gate = new ObservationQualityGate();

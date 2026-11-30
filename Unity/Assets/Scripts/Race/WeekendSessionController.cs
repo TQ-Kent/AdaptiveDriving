@@ -220,6 +220,18 @@ namespace F1Racing.Race
             if (Stage != WeekendStage.QualifyingActive)
                 return new QualifyingReviewResult { LockPreserved = Policy.CompetitiveLockActive };
 
+            if (qualiLap.Quality == ObservationQuality.Missing || qualiLap.Quality == ObservationQuality.Incomplete)
+            {
+                // No time set: nothing to review, the lap stays missing (never a fabricated time).
+                LastQualifyingReview = new QualifyingReviewResult { LockPreserved = Policy.CompetitiveLockActive, DiagnosticNote = "No qualifying time set: profile unchanged." };
+                SessionRecord none = _records[SessionType.Qualifying];
+                none.Status = SessionStatus.Completed;
+                none.EndReason = "no_time";
+                _records[SessionType.Qualifying] = none;
+                Stage = WeekendStage.QualifyingReview;
+                return LastQualifyingReview;
+            }
+
             QualityGate.TryAddLap(qualiLap);
             LastQualifyingReview = QualifyingReview.Review(qualiLap, predictedQualiLapS, ProfileEstimator, Policy.Snapshot());
 
@@ -242,6 +254,62 @@ namespace F1Racing.Race
             _records[SessionType.Race] = rec;
             Stage = WeekendStage.RaceActive;
             return true;
+        }
+
+        /// <summary>G09: the race is classified; the weekend ends (A6 "Results and profile persistence").</summary>
+        public bool CompleteRace(string transitionToken = null)
+        {
+            if (Stage != WeekendStage.RaceActive || !ConsumeToken(transitionToken)) return false;
+            SessionRecord rec = _records[SessionType.Race];
+            rec.Status = SessionStatus.Completed;
+            rec.EndReason = "chequered_flag";
+            _records[SessionType.Race] = rec;
+            Stage = WeekendStage.WeekendComplete;
+            return true;
+        }
+
+        public IEnumerable<SessionRecord> Records => _records.Values;
+
+        /// <summary>
+        /// O03 reload at a session boundary (A6: an interrupted active session restarts). Re-ingests the saved accepted laps
+        /// so the profile is rebuilt from real observations only, and re-establishes the competitive lock if it was set.
+        /// </summary>
+        public void Restore(WeekendStage stage, IEnumerable<SessionRecord> records, IEnumerable<LapSummary> laps,
+                            bool locked, float acceptedDifficulty, QualifyingReviewResult qualiReview)
+        {
+            foreach (SessionRecord r in records) _records[r.SessionType] = r;
+            foreach (LapSummary l in laps)
+            {
+                if (!QualityGate.TryAddLap(l)) continue;
+                if (l.SourceSession != SessionType.Qualifying && l.SourceSession != SessionType.Race) ProfileEstimator.IngestLap(l);
+            }
+            if (locked) Policy.ConfirmAndLockPreQualifying(acceptedDifficulty);
+            LastQualifyingReview = qualiReview;
+
+            // An interrupted session restarts: practice goes back to its menu, the race back to the qualifying review.
+            SessionType? restart = stage switch
+            {
+                WeekendStage.FP1Active => SessionType.FP1,
+                WeekendStage.FP2Active => SessionType.FP2,
+                WeekendStage.FP3Active => SessionType.FP3,
+                WeekendStage.RaceActive => SessionType.Race,
+                _ => null,
+            };
+            if (restart != null)
+            {
+                SessionRecord rec = _records[restart.Value];
+                rec.Status = SessionStatus.NotStarted;
+                _records[restart.Value] = rec;
+            }
+            Stage = stage switch
+            {
+                WeekendStage.FP1Active => WeekendStage.FP1Menu,
+                WeekendStage.FP2Active => WeekendStage.FP2Menu,
+                WeekendStage.FP3Active => WeekendStage.FP3Menu,
+                WeekendStage.RaceActive => WeekendStage.QualifyingReview,
+                _ => stage,
+            };
+            if (Stage == WeekendStage.PreQualifyingReview) PreparePreQualifyingReview(Time.time);
         }
 
         private void CommitPracticeFinalization(SessionType st, SessionStatus status, bool hadIncomplete, string reason)

@@ -1,3 +1,4 @@
+using F1Racing.AI.Adaptation;
 using F1Racing.AI.Driving;
 using F1Racing.CameraSystem;
 using F1Racing.Policy;
@@ -17,6 +18,9 @@ namespace F1Racing.UI
 
         private RaceManager _race;
         private bool _confirmReset; // race 14: the learning was deleted by a misclick, so reset needs a second click
+        private bool _confirmDeleteSave;
+        private float _chosenDifficulty = float.NaN; // pre-qualifying review: the player's pick (NaN = take the recommendation)
+        private bool _busy;
         private F1ChaseCamera _chase;
         private Camera _cam;
         private Texture2D _panel, _rowHighlight, _disc, _white;
@@ -54,6 +58,14 @@ namespace F1Racing.UI
         {
             if (_race == null) return;
             InitStyles();
+            GUI.enabled = !_busy;
+            if (WeekendFlow.SaveError != null) { DrawSaveError(); return; }
+            switch (_race.Session)
+            {
+                case SessionMode.WeekendHub: DrawWeekendHub(); return;
+                case SessionMode.Practice: DrawPractice(); DrawViewButton(); return;
+                case SessionMode.Qualifying: DrawQualifying(); DrawViewButton(); return;
+            }
             switch (_race.Phase)
             {
                 case RacePhase.Menu: DrawMenu(); break;
@@ -68,7 +80,7 @@ namespace F1Racing.UI
 
         private void DrawMenu()
         {
-            float w = 480f, h = GameModeManager.AIOpponents ? 720f : 406f;
+            float w = 480f, h = GameModeManager.AIOpponents ? 820f : 506f;
             Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
             GUI.DrawTexture(r, _panel);
             float y = r.y + 18f, x = r.x + 30f, cw = w - 60f;
@@ -163,9 +175,22 @@ namespace F1Racing.UI
                 }
                 y += 52f; // gap so a click aimed at START RACE can't land here
             }
+            // Race weekend (FP1-FP3, review, qualifying, race). The quick race below is unchanged.
+            if (GUI.Button(new Rect(x, y, WeekendFlow.HasSave ? half : cw, 40f), "NEW RACE WEEKEND", _button) && WeekendFlow.NewWeekend()) Go();
+            if (WeekendFlow.HasSave && GUI.Button(new Rect(x + half + 10f, y, half, 40f), "CONTINUE WEEKEND", _button))
+            {
+                if (WeekendFlow.Load()) Go();
+            }
+            y += 48f;
+            if (WeekendFlow.HasSave && GUI.Button(new Rect(x, y, cw, 26f), _confirmDeleteSave ? "Click again to delete the weekend save and profile" : "Delete weekend save / profile", _button))
+            {
+                if (!_confirmDeleteSave) _confirmDeleteSave = true;
+                else { _confirmDeleteSave = false; WeekendFlow.DeleteSave(); }
+            }
+            y += 36f;
             Color prev = GUI.backgroundColor;
             GUI.backgroundColor = new Color(0.3f, 1f, 0.45f);
-            if (GUI.Button(new Rect(x, y, cw, 50f), "START RACE", _bigButton)) { _confirmReset = false; _race.StartCountdown(); }
+            if (GUI.Button(new Rect(x, y, cw, 50f), "QUICK RACE", _bigButton)) { _confirmReset = false; _race.StartCountdown(); }
             GUI.backgroundColor = prev;
             y += 60f;
 
@@ -360,12 +385,283 @@ namespace F1Racing.UI
 
             y += 14f;
             float bw = (w - 60f) * 0.5f;
+            if (_race.Session == SessionMode.WeekendRace)
+            {
+                if (GUI.Button(new Rect(r.x + 20f, y, w - 40f, 42f), "CONTINUE TO WEEKEND SUMMARY", _bigButton)) Go();
+                return;
+            }
             if (GUI.Button(new Rect(r.x + 20f, y, bw, 42f), "RESTART", _bigButton))
             {
                 RaceSettings.SkipMenu = true;
                 GameModeManager.ReloadScene();
             }
             if (GUI.Button(new Rect(r.x + 40f + bw, y, bw, 42f), "MENU", _bigButton)) GameModeManager.ReloadScene();
+        }
+
+        // ---------------- Race weekend ----------------
+
+        /// <summary>Reloads into the session WeekendFlow chose, unless the boundary save failed (then the retry panel shows).</summary>
+        private void Go()
+        {
+            if (WeekendFlow.SaveError != null) return;
+            _busy = true; // the scene reloads at the end of this frame: ignore any further click until then
+            GameModeManager.ReloadScene();
+        }
+
+        private void DrawSaveError()
+        {
+            Rect r = Centered(520f, 170f);
+            GUI.DrawTexture(r, _panel);
+            GUI.Label(new Rect(r.x, r.y + 14f, r.width, 34f), "SAVE FAILED", _big);
+            GUI.Label(new Rect(r.x + 20f, r.y + 54f, r.width - 40f, 44f), WeekendFlow.SaveError, _center);
+            if (GUI.Button(new Rect(r.x + 20f, r.y + 108f, r.width - 40f, 44f), "RETRY SAVE", _bigButton) && WeekendFlow.RetrySave())
+                GameModeManager.ReloadScene();
+        }
+
+        private static Rect Centered(float w, float h) => new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+
+        private static string DifficultyLabel(float d)
+        {
+            int best = 0;
+            for (int i = 1; i < RaceSettings.DifficultyValues.Length; i++)
+                if (Mathf.Abs(RaceSettings.DifficultyValues[i] - d) < Mathf.Abs(RaceSettings.DifficultyValues[best] - d)) best = i;
+            return $"{RaceSettings.DifficultyNames[best]} ({d:F2})";
+        }
+
+        private static string StatusText(SessionStatus s) => s switch
+        {
+            SessionStatus.NotStarted => "Pending",
+            SessionStatus.InProgress => "Running",
+            SessionStatus.Completed => "Completed",
+            SessionStatus.EndedEarly => "Ended early",
+            SessionStatus.Skipped => "Skipped",
+            _ => s.ToString(),
+        };
+
+        private static string SourceText(EvidenceSourceKind k) => k switch
+        {
+            EvidenceSourceKind.CurrentTrackCleanPractice => "This weekend's clean practice laps",
+            EvidenceSourceKind.PartialPracticeSectors => "Partial practice (shrunk toward prior)",
+            EvidenceSourceKind.SameTrackHistory => "Your history on this circuit",
+            EvidenceSourceKind.GlobalPriorTransfer => "Global profile (other circuits)",
+            _ => "No evidence: cold-start default",
+        };
+
+        /// <summary>Weekend hub: session cards plus the screen for the current stage (G07, G11, A03).</summary>
+        private void DrawWeekendHub()
+        {
+            WeekendSessionController wk = WeekendFlow.Wk;
+            Rect r = Centered(760f, 600f);
+            GUI.DrawTexture(r, _panel);
+            GUI.Label(new Rect(r.x, r.y + 12f, r.width, 40f), "RACE WEEKEND", _title);
+            GUI.Label(new Rect(r.x, r.y + 52f, r.width, 20f), $"{WeekendFlow.TrackId} · weekend {wk.WeekendId}", _center);
+
+            // Session cards
+            SessionType[] order = { SessionType.FP1, SessionType.FP2, SessionType.FP3, SessionType.Qualifying, SessionType.Race };
+            float cw = (r.width - 40f - 4 * 8f) / 5f, y = r.y + 82f;
+            for (int i = 0; i < order.Length; i++)
+            {
+                SessionRecord rec = wk.GetRecord(order[i]);
+                Rect c = new Rect(r.x + 20f + i * (cw + 8f), y, cw, 58f);
+                GUI.DrawTexture(c, _panel);
+                GUI.Label(new Rect(c.x, c.y + 6f, c.width, 24f), order[i] == SessionType.Qualifying ? "QUALI" : order[i].ToString().ToUpper(), _center);
+                string extra = rec.CompletedLapCount > 0 ? $" · {rec.ValidLapCount}/{rec.CompletedLapCount} clean" : "";
+                GUI.Label(new Rect(c.x, c.y + 32f, c.width, 20f), StatusText(rec.Status) + extra, _small);
+            }
+            y += 76f;
+            Rect body = new Rect(r.x + 30f, y, r.width - 60f, r.yMax - y - 20f);
+
+            switch (wk.Stage)
+            {
+                case WeekendStage.FP1Menu: case WeekendStage.FP2Menu: case WeekendStage.FP3Menu: DrawPracticeChoice(body, wk); break;
+                case WeekendStage.PreQualifyingReview: DrawPreQualifyingReview(body, wk); break;
+                case WeekendStage.QualifyingActive:
+                    GUI.Label(new Rect(body.x, body.y, body.width, 24f), $"Difficulty locked: {DifficultyLabel(wk.Policy.AcceptedDifficulty)}", _text);
+                    if (GUI.Button(new Rect(body.x, body.y + 40f, body.width, 48f), "START QUALIFYING", _bigButton)) { WeekendFlow.Mode = SessionMode.Qualifying; Go(); }
+                    break;
+                case WeekendStage.QualifyingReview: case WeekendStage.RaceActive: DrawQualifyingReview(body, wk); break;
+                case WeekendStage.WeekendComplete: DrawWeekendSummary(body, wk); break;
+            }
+            if (GUI.Button(new Rect(r.xMax - 190f, r.y + 14f, 170f, 28f), "Save & quit to menu", _button))
+            {
+                WeekendFlow.Leave();
+                GameModeManager.ReloadScene();
+            }
+        }
+
+        private void DrawPracticeChoice(Rect b, WeekendSessionController wk)
+        {
+            string fp = wk.Stage == WeekendStage.FP1Menu ? "FP1" : wk.Stage == WeekendStage.FP2Menu ? "FP2" : "FP3";
+            GUI.Label(new Rect(b.x, b.y, b.width, 60f),
+                $"Free practice is optional. Drive alone for up to {WeekendFlow.PracticeLengthS / 60f:F0} minutes and end it whenever you like.\n" +
+                "Clean laps help the game recommend your challenge. Skipping is never held against you.", _text);
+            float y = b.y + 80f, half = (b.width - 10f) * 0.5f;
+            if (GUI.Button(new Rect(b.x, y, b.width, 52f), $"RUN {fp}", _bigButton) && WeekendFlow.RunPractice()) Go();
+            y += 64f;
+            if (GUI.Button(new Rect(b.x, y, half, 40f), $"Skip {fp}", _button) && WeekendFlow.SkipPractice()) Go();
+            if (GUI.Button(new Rect(b.x + half + 10f, y, half, 40f), "Skip remaining practice", _button) && WeekendFlow.SkipRemainingPractice()) Go();
+            y += 56f;
+            int clean = 0;
+            foreach (LapSummary l in wk.QualityGate.Laps) if (l.Quality == ObservationQuality.Clean) clean++;
+            GUI.Label(new Rect(b.x, y, b.width, 22f), $"Clean practice laps so far: {clean}", _small);
+        }
+
+        private void DrawPreQualifyingReview(Rect b, WeekendSessionController wk)
+        {
+            CalibrationEvidence ev = wk.LastEvidence;
+            var rec = wk.LastRecommendation;
+            if (float.IsNaN(_chosenDifficulty)) _chosenDifficulty = rec.ProposedDifficulty;
+            GUI.Label(new Rect(b.x, b.y, b.width, 26f), "PRE-QUALIFYING REVIEW", _big);
+            float y = b.y + 36f;
+            GUI.Label(new Rect(b.x, y, b.width, 22f), $"Evidence: {SourceText(ev.Source)} · effective laps {ev.EffectiveSampleCount:F1}", _text); y += 24f;
+            GUI.Label(new Rect(b.x, y, b.width, 44f), ev.Explanation, _small); y += 46f;
+            GUI.Label(new Rect(b.x, y, b.width, 22f),
+                $"Recommended challenge: {DifficultyLabel(rec.ProposedDifficulty)}  ± {rec.Uncertainty:F2}   ({rec.Source})", _text); y += 24f;
+            if (ev.ColdStart)
+                GUI.Label(new Rect(b.x, y, b.width, 22f), "Uncertainty is high: this is a default, not a measurement of your skill.", _small);
+            y += 30f;
+
+            GUI.Label(new Rect(b.x, y, b.width, 22f), $"Your choice: {DifficultyLabel(_chosenDifficulty)}", _text); y += 26f;
+            float bw = (b.width - 4 * 8f) / 5f;
+            if (GUI.Button(new Rect(b.x, y, bw, 34f), "Recommended", _button)) _chosenDifficulty = rec.ProposedDifficulty;
+            for (int i = 0; i < RaceSettings.DifficultyValues.Length; i++)
+                if (GUI.Button(new Rect(b.x + (i + 1) * (bw + 8f), y, bw, 34f), RaceSettings.DifficultyNames[i], _button))
+                    _chosenDifficulty = RaceSettings.DifficultyValues[i];
+            y += 50f;
+            GUI.Label(new Rect(b.x, y, b.width, 22f), "Confirming locks this challenge for qualifying and the race. Qualifying cannot change it.", _small);
+            y += 28f;
+            Color prev = GUI.backgroundColor;
+            GUI.backgroundColor = new Color(0.3f, 1f, 0.45f);
+            if (GUI.Button(new Rect(b.x, y, b.width, 52f), "CONFIRM & START QUALIFYING", _bigButton) && WeekendFlow.ConfirmDifficulty(_chosenDifficulty)) Go();
+            GUI.backgroundColor = prev;
+        }
+
+        private void DrawQualifyingReview(Rect b, WeekendSessionController wk)
+        {
+            QualifyingReviewResult q = wk.LastQualifyingReview;
+            GUI.Label(new Rect(b.x, b.y, b.width, 26f), "QUALIFYING REVIEW", _big);
+            float y = b.y + 34f;
+            string residual = q.ObservationAccepted ? $"{q.PredictionResidualS:+0.00;-0.00} s vs prediction" : "no clean qualifying evidence";
+            GUI.Label(new Rect(b.x, y, b.width, 22f), $"Race difficulty (locked): {DifficultyLabel(wk.Policy.AcceptedDifficulty)} · lock preserved: {(q.LockPreserved ? "yes" : "NO")} · {residual}", _small); y += 22f;
+            if (!string.IsNullOrEmpty(q.DiagnosticNote)) { GUI.Label(new Rect(b.x, y, b.width, 22f), q.DiagnosticNote, _small); y += 22f; }
+
+            // Grid in two columns.
+            float rowH = 17f, colW = (b.width - 10f) * 0.5f;
+            int perCol = Mathf.CeilToInt(WeekendFlow.Grid.Count / 2f);
+            for (int i = 0; i < WeekendFlow.Grid.Count; i++)
+            {
+                QualifyingEntry g = WeekendFlow.Grid[i];
+                float gx = b.x + (i / perCol) * (colW + 10f), gy = y + 4f + (i % perCol) * rowH;
+                if (g.IsPlayer) GUI.DrawTexture(new Rect(gx, gy, colW, rowH - 1f), _rowHighlight);
+                string t = g.HasTime ? RaceStandings.FormatTime(g.LapS) + (g.Valid ? "" : " del") : "no time";
+                GUI.Label(new Rect(gx + 4f, gy, colW, rowH), $"P{i + 1,-3} {g.Name,-18} {t}", _small);
+            }
+            y += 8f + perCol * rowH;
+
+            int lapIdx = Mathf.Max(0, System.Array.IndexOf(RaceSettings.LapChoices, RaceSettings.Laps));
+            int newLap = GUI.Toolbar(new Rect(b.x, y, b.width * 0.5f, 30f), lapIdx, new[] { "3 Laps", "5 Laps", "8 Laps" }, _button);
+            if (newLap != lapIdx) RaceSettings.Laps = RaceSettings.LapChoices[newLap];
+            Color prev = GUI.backgroundColor;
+            GUI.backgroundColor = new Color(0.3f, 1f, 0.45f);
+            if (GUI.Button(new Rect(b.x + b.width * 0.5f + 10f, y - 6f, b.width * 0.5f - 10f, 42f), "START RACE", _bigButton) && WeekendFlow.StartRace(RaceSettings.Laps)) Go();
+            GUI.backgroundColor = prev;
+        }
+
+        private void DrawWeekendSummary(Rect b, WeekendSessionController wk)
+        {
+            GUI.Label(new Rect(b.x, b.y, b.width, 26f), "WEEKEND COMPLETE", _big);
+            float y = b.y + 40f;
+            for (int i = 0; i < WeekendFlow.RaceResult.Count && i < 10; i++)
+            {
+                string n = WeekendFlow.RaceResult[i];
+                bool me = WeekendFlow.GridSlotOf(n) >= 0 && WeekendFlow.Grid[WeekendFlow.GridSlotOf(n)].IsPlayer;
+                if (me) GUI.DrawTexture(new Rect(b.x, y, b.width, 20f), _rowHighlight);
+                GUI.Label(new Rect(b.x + 6f, y, b.width, 20f), $"P{i + 1}  {n}  ·  {RaceRules.PointsFor(i + 1)} pts", _text);
+                y += 21f;
+            }
+            y += 16f;
+            float half = (b.width - 10f) * 0.5f;
+            if (GUI.Button(new Rect(b.x, y, half, 46f), "NEW WEEKEND", _bigButton) && WeekendFlow.NewWeekend()) Go();
+            if (GUI.Button(new Rect(b.x + half + 10f, y, half, 46f), "MAIN MENU", _bigButton)) { WeekendFlow.Leave(); GameModeManager.ReloadScene(); }
+        }
+
+        /// <summary>Practice HUD: clock, lap times, end/skip. The player's lap timing panel is shared with the race.</summary>
+        private void DrawPractice()
+        {
+            RaceEntry p = _race.Player;
+            if (p == null) return;
+            WeekendSessionController wk = WeekendFlow.Wk;
+            string fp = wk.Stage == WeekendStage.FP1Active ? "FP1" : wk.Stage == WeekendStage.FP2Active ? "FP2" : "FP3";
+            float left = _race.PracticeTimeLeft;
+            Rect r = new Rect((Screen.width - 380f) * 0.5f, 12f, 380f, 78f);
+            GUI.DrawTexture(r, _panel);
+            GUI.Label(new Rect(r.x, r.y + 4f, r.width, 36f), float.IsNaN(left) ? fp : $"{fp}   {(int)(left / 60f)}:{left % 60f:00}", _big);
+            float current = _race.Phase == RacePhase.Racing ? _race.RaceTime - p.LapStartTime : float.NaN;
+            float last = p.LapTimes.Count > 0 ? p.LapTimes[p.LapTimes.Count - 1] : float.NaN;
+            GUI.Label(new Rect(r.x, r.y + 44f, r.width, 26f),
+                $"Lap {RaceStandings.FormatTime(current)}   Last {RaceStandings.FormatTime(last)}   Best {RaceStandings.FormatTime(p.BestLap)}", _center);
+            DrawRuleStatus();
+
+            // Lap list
+            Rect l = new Rect(16f, 122f, 250f, 34f + 20f * Mathf.Min(p.LapTimes.Count, 12));
+            GUI.DrawTexture(l, _panel);
+            GUI.Label(new Rect(l.x + 10f, l.y + 6f, l.width, 22f), "LAPS", _text);
+            for (int i = Mathf.Max(0, p.LapTimes.Count - 12), row = 0; i < p.LapTimes.Count; i++, row++)
+            {
+                string tag = i == 0 ? " (standing start)" : !p.LapValid[i] ? " (deleted)" : "";
+                GUI.Label(new Rect(l.x + 10f, l.y + 30f + row * 20f, l.width, 20f), $"{i + 1,2}  {RaceStandings.FormatTime(p.LapTimes[i])}{tag}", _small);
+            }
+
+            if (_race.Phase != RacePhase.Racing) return;
+            Rect bar = new Rect(Screen.width - 286f, 16f, 270f, 92f);
+            GUI.DrawTexture(bar, _panel);
+            if (GUI.Button(new Rect(bar.x + 10f, bar.y + 10f, 250f, 34f), "END SESSION", _button) && _race.EndPractice(false)) Go();
+            if (GUI.Button(new Rect(bar.x + 10f, bar.y + 50f, 250f, 32f), "Skip remaining practice", _button) && _race.SkipRemainingPractice()) Go();
+        }
+
+        /// <summary>Qualifying HUD: live classification by flying-lap time, the player's run state, then the result.</summary>
+        private void DrawQualifying()
+        {
+            RaceEntry p = _race.Player;
+            var cls = new System.Collections.Generic.List<RaceEntry>(_race.ReleaseOrder);
+            float Lap2(RaceEntry e) => e.LapTimes.Count >= WeekendFlow.QualifyingLaps && e.LapValid[WeekendFlow.QualifyingLaps - 1] ? e.LapTimes[WeekendFlow.QualifyingLaps - 1] : float.PositiveInfinity;
+            cls.Sort((a, b) => Lap2(a).CompareTo(Lap2(b)));
+
+            float rowH = cls.Count > 12 ? 18f : 24f;
+            Rect t = new Rect(16f, 122f, 270f, 30f + rowH * cls.Count);
+            GUI.DrawTexture(t, _panel);
+            GUI.Label(new Rect(t.x + 10f, t.y + 4f, t.width, 22f), "QUALIFYING", _text);
+            for (int i = 0; i < cls.Count; i++)
+            {
+                RaceEntry e = cls[i];
+                float y = t.y + 28f + i * rowH;
+                if (e == p) GUI.DrawTexture(new Rect(t.x + 2f, y, t.width - 4f, rowH - 2f), _rowHighlight);
+                float lt = Lap2(e);
+                string state = !float.IsInfinity(lt) ? RaceStandings.FormatTime(lt)
+                    : e.LapTimes.Count >= WeekendFlow.QualifyingLaps ? "deleted"
+                    : _race.RaceTime < e.ReactionS ? "garage" : e.Progress.Laps == 0 ? "out lap" : "flying";
+                GUI.Label(new Rect(t.x + 8f, y + 1f, 30f, rowH), (i + 1).ToString(), _text);
+                GUI.Label(new Rect(t.x + 40f, y + 1f, 120f, rowH), e.TowerLabel, _text);
+                GUI.Label(new Rect(t.x + 165f, y + 1f, 100f, rowH), state, _text);
+            }
+
+            if (p != null)
+            {
+                Rect r = new Rect((Screen.width - 380f) * 0.5f, 12f, 380f, 78f);
+                GUI.DrawTexture(r, _panel);
+                string head = _race.RaceTime < p.ReactionS ? $"LEAVE THE GRID IN {p.ReactionS - _race.RaceTime:F0} s"
+                    : p.Finished ? "RUN COMPLETE" : p.Progress.Laps == 0 ? "OUT LAP" : "FLYING LAP";
+                GUI.Label(new Rect(r.x, r.y + 4f, r.width, 36f), head, _big);
+                float current = p.Finished || _race.RaceTime < p.ReactionS ? float.NaN : _race.RaceTime - p.LapStartTime;
+                GUI.Label(new Rect(r.x, r.y + 44f, r.width, 26f), $"Lap {RaceStandings.FormatTime(current)}   Best {RaceStandings.FormatTime(p.BestLap)}", _center);
+                DrawRuleStatus();
+            }
+
+            if (_race.Phase == RacePhase.Finished)
+            {
+                Rect c = new Rect((Screen.width - 420f) * 0.5f, Screen.height - 150f, 420f, 60f);
+                if (GUI.Button(c, "CONTINUE TO QUALIFYING REVIEW", _bigButton)) Go();
+            }
         }
 
         // ---------------- Textures ----------------
