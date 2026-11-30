@@ -71,16 +71,35 @@ namespace F1Racing.AI.Driving
             return new SpeedProfile(dist, v, limit, loopLength);
         }
 
-        /// <summary>Target speed (m/s) at spline distance <paramref name="distance"/>, wrapping the loop.</summary>
-        public float TargetAt(float distance) => _speed[IndexAt(distance)];
+        /// <summary>Target speed (m/s) at spline distance <paramref name="distance"/>, smoothly linearly interpolated across the loop.</summary>
+        public float TargetAt(float distance) => SampleInterpolated(_speed, distance);
 
-        /// <summary>Corner limit (m/s) at <paramref name="distance"/>: grip and steering only, before learned shares and braking.</summary>
-        public float LimitAt(float distance) => _limit[IndexAt(distance)];
+        /// <summary>Corner limit (m/s) at <paramref name="distance"/>: grip and steering only, before learned shares and braking, smoothly interpolated.</summary>
+        public float LimitAt(float distance) => SampleInterpolated(_limit, distance);
 
-        private int IndexAt(float distance)
+        private float SampleInterpolated(float[] values, float distance)
         {
+            int n = _distance.Length;
+            if (n == 0) return 0f;
+            if (n == 1) return values[0];
+
             float d = Mathf.Repeat(distance, _length);
-            int lo = 0, hi = _distance.Length - 1;
+            int lo = IndexAtWrapped(d);
+            int hi = (lo + 1) % n;
+            float d0 = _distance[lo];
+            float seg = hi == 0 ? (_length - d0 + _distance[0]) : (_distance[hi] - d0);
+            if (seg <= 1e-5f) return values[lo];
+
+            float distFromLo = d >= d0 ? (d - d0) : (d + _length - d0);
+            float t = Mathf.Clamp01(distFromLo / seg);
+            return Mathf.Lerp(values[lo], values[hi], t);
+        }
+
+        private int IndexAtWrapped(float d)
+        {
+            int n = _distance.Length;
+            if (d < _distance[0]) return n - 1;
+            int lo = 0, hi = n - 1;
             while (lo < hi)
             {
                 int mid = (lo + hi + 1) >> 1;

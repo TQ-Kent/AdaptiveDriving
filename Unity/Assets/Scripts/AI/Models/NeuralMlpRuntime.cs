@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -90,8 +91,9 @@ namespace F1Racing.AI.Models
         public float[] feature_std;
         public float[] feature_min;
         public float[] feature_max;
-        public float temperature = 1f;       // post-hoc temperature scaling for classification logits
-        public float variance_scale = 1f;    // post-hoc split-conformal variance calibration for M01
+        public float temperature = 1f;            // post-hoc temperature scaling for classification logits
+        public float variance_scale = 1f;         // post-hoc split-conformal variance calibration for M01
+        public float epistemic_js_blend_low = 0f; // optional lower JS ramp start (0 => default fraction of max_epistemic_js)
         public float max_epistemic_js = 0.25f;
         public float max_mahalanobis_z = 6.5f;
         public float target_mean = 0f;
@@ -102,29 +104,81 @@ namespace F1Racing.AI.Models
     }
 
     /// <summary>
+    /// Reusable L1-cache-resident activation buffers for a single neural forward pass.
+    /// Owned per network or shared across sequential ensemble members for zero hot-path GC allocations.
+    /// </summary>
+    internal sealed class NeuralScratchWorkspace
+    {
+        public readonly float[] NormBuf;
+        public readonly float[] EmbBuf;
+        public readonly float[] BufA;
+        public readonly float[] BufB;
+        public readonly float[] GateBuf;
+
+        public NeuralScratchWorkspace(int normLen, int embLen, int hiddenBufLen, int gateLen)
+        {
+            NormBuf = normLen > 0 ? new float[normLen] : null;
+            EmbBuf = embLen > 0 ? new float[embLen] : null;
+            BufA = new float[Math.Max(1, hiddenBufLen)];
+            BufB = new float[Math.Max(1, hiddenBufLen)];
+            GateBuf = gateLen > 0 ? new float[gateLen] : null;
+        }
+    }
+
+    /// <summary>
     /// M04 UnityInferenceAdapter (pure-C# zero-GC deterministic neural runner): executes both v1 MLPs and
-    /// v2 SOTA TabularResSwiGLUNet models with pre-allocated scratch buffers, strict finite/domain checks,
-    /// and measured CPU latency. Falls back cleanly on missing/invalid/NaN/OOD states.
+    /// v2 SOTA TabularResSwiGLUNet models with pre-allocated thread-safe scratch buffers, 4-way unrolled
+    /// matmuls preserving exact float32 T07 parity (&lt; 1e-5), strict finite/domain checks, and low-overhead
+    /// timestamp timing. Falls back cleanly on missing/invalid/NaN/OOD states.
     /// </summary>
     public sealed class NeuralMlpNetwork
     {
         private const float RmsNormEps = 1e-5f;
         private const float TwoPi = 6.28318530718f;
+        private const byte ActLinear = 0;
+        private const byte ActRelu = 1;
+        private const byte ActTanh = 2;
+        internal static readonly double TicksToMs = 1000.0 / Stopwatch.Frequency;
 
         public ModelManifest Manifest { get; }
         public bool IsValid { get; }
         public double LastLatencyMs { get; private set; }
 
         private readonly MlpMemberSpec _member;
+        private readonly ResSwiGLUSpec _resSpec;
+        private readonly SwiGLUBlockSpec[] _blocks;
+        private readonly DenseLayerSpec[] _legacyLayers;
+        private readonly byte[] _legacyAct;
+
         private readonly bool _isResSwiGLU;
         private readonly bool _skipPaceResidual;
         private readonly bool _skipTacticalLogStyle;
-        private readonly float[] _normBuf;
-        private readonly float[] _embBuf;
-        private readonly float[] _bufA;
-        private readonly float[] _bufB;
-        private readonly float[] _gateBuf;
-        private readonly Stopwatch _sw = new Stopwatch();
+        private readonly int _inDim;
+        private readonly int _outDim;
+        private readonly int _nFreq;
+        private readonly int _embDim;
+        private readonly int _hDim;
+        private readonly int _ffDim;
+        private readonly int _hiddenBufLen;
+        private readonly int _priorSkipIndex;
+        private readonly float _priorSkipWeight;
+        private readonly float _targetMean;
+        private readonly float _targetStd;
+
+        private readonly float[] _featureMean;
+        private readonly float[] _clampedStd;
+        private readonly bool _hasBounds;
+        private readonly float[] _supportMin;
+        private readonly float[] _supportMax;
+        private readonly bool _checkMahalanobis;
+        private readonly float _maxZSqSum;
+
+        private readonly NeuralScratchWorkspace _primaryScratch;
+        private int _scratchInUse;
+
+        internal int EmbDim => _embDim;
+        internal int HiddenBufLen => _hiddenBufLen;
+        internal int GateDim => _ffDim;
 
         public NeuralMlpNetwork(ModelManifest manifest, int memberIndex = 0)
         {
@@ -145,30 +199,73 @@ namespace F1Racing.AI.Models
                 return;
             }
 
-            _normBuf = new float[manifest.input_dim];
+            _inDim = manifest.input_dim;
+            _outDim = manifest.output_dim;
+            _priorSkipIndex = manifest.prior_skip_index;
+            _targetMean = manifest.target_mean;
+            _targetStd = manifest.target_std;
+
+            _featureMean = manifest.feature_mean;
+            _clampedStd = new float[_inDim];
+            for (int i = 0; i < _inDim; i++)
+                _clampedStd[i] = Mathf.Max(1e-6f, manifest.feature_std[i]);
+
+            _hasBounds = manifest.feature_min != null && manifest.feature_max != null
+                      && manifest.feature_min.Length == _inDim && manifest.feature_max.Length == _inDim;
+            if (_hasBounds)
+            {
+                _supportMin = new float[_inDim];
+                _supportMax = new float[_inDim];
+                for (int i = 0; i < _inDim; i++)
+                {
+                    float margin = 0.25f * Mathf.Max(0.1f, manifest.feature_max[i] - manifest.feature_min[i]);
+                    _supportMin[i] = manifest.feature_min[i] - margin;
+                    _supportMax[i] = manifest.feature_max[i] + margin;
+                }
+            }
+
+            _checkMahalanobis = manifest.max_mahalanobis_z > 0f;
+            _maxZSqSum = _checkMahalanobis
+                ? manifest.max_mahalanobis_z * manifest.max_mahalanobis_z * Math.Max(1, _inDim)
+                : float.PositiveInfinity;
+
             if (_isResSwiGLU)
             {
-                ResSwiGLUSpec sp = _member.res_swiglu;
-                int embDim = manifest.input_dim * (1 + 2 * sp.num_frequencies);
-                _embBuf = new float[embDim];
-                _bufA = new float[Math.Max(sp.hidden_dim, manifest.output_dim)];
-                _bufB = new float[Math.Max(sp.hidden_dim, manifest.output_dim)];
-                _gateBuf = new float[sp.ff_dim];
+                _resSpec = _member.res_swiglu;
+                _blocks = _resSpec.blocks;
+                _nFreq = _resSpec.num_frequencies;
+                _hDim = _resSpec.hidden_dim;
+                _ffDim = _resSpec.ff_dim;
+                _embDim = _inDim * (1 + 2 * _nFreq);
+                _hiddenBufLen = Math.Max(_hDim, _outDim);
+                _priorSkipWeight = _resSpec.prior_skip_weight;
             }
             else
             {
-                int maxWidth = manifest.input_dim;
-                foreach (DenseLayerSpec l in _member.layers)
+                _legacyLayers = _member.layers;
+                _legacyAct = new byte[_legacyLayers.Length];
+                int maxWidth = _inDim;
+                for (int i = 0; i < _legacyLayers.Length; i++)
+                {
+                    DenseLayerSpec l = _legacyLayers[i];
                     maxWidth = Math.Max(maxWidth, Math.Max(l.in_dim, l.out_dim));
-                _bufA = new float[maxWidth];
-                _bufB = new float[maxWidth];
+                    _legacyAct[i] = string.Equals(l.activation, "relu", StringComparison.OrdinalIgnoreCase) ? ActRelu
+                                  : string.Equals(l.activation, "tanh", StringComparison.OrdinalIgnoreCase) ? ActTanh
+                                  : ActLinear;
+                }
+                _hiddenBufLen = maxWidth;
             }
+
+            _primaryScratch = CreateWorkspace(includeNorm: true);
             IsValid = true;
         }
 
+        internal NeuralScratchWorkspace CreateWorkspace(bool includeNorm) =>
+            new NeuralScratchWorkspace(includeNorm ? _inDim : 0, _embDim, _hiddenBufLen, _ffDim);
+
         private static bool ValidateMember(ModelManifest m, MlpMemberSpec mem, bool isResSwiGLU)
         {
-            if (mem == null) return false;
+            if (mem == null || m.input_dim <= 0 || m.output_dim <= 0) return false;
             if (m.feature_mean == null || m.feature_std == null || m.feature_mean.Length != m.input_dim || m.feature_std.Length != m.input_dim)
                 return false;
 
@@ -183,8 +280,9 @@ namespace F1Racing.AI.Models
                 if (sp.in_bias == null || sp.in_bias.Length != sp.hidden_dim) return false;
                 if (sp.blocks != null)
                 {
-                    foreach (SwiGLUBlockSpec b in sp.blocks)
+                    for (int i = 0; i < sp.blocks.Length; i++)
                     {
+                        SwiGLUBlockSpec b = sp.blocks[i];
                         if (b == null) return false;
                         if (b.norm_weight == null || b.norm_weight.Length != sp.hidden_dim) return false;
                         if (b.w_gate == null || b.w_gate.Length != sp.ff_dim * sp.hidden_dim) return false;
@@ -203,8 +301,9 @@ namespace F1Racing.AI.Models
 
             if (mem.layers == null || mem.layers.Length == 0) return false;
             int expectedIn = m.input_dim;
-            foreach (DenseLayerSpec l in mem.layers)
+            for (int i = 0; i < mem.layers.Length; i++)
             {
+                DenseLayerSpec l = mem.layers[i];
                 if (l == null || l.in_dim != expectedIn || l.out_dim <= 0) return false;
                 if (l.weights == null || l.weights.Length != l.in_dim * l.out_dim) return false;
                 if (l.bias == null || l.bias.Length != l.out_dim) return false;
@@ -216,78 +315,169 @@ namespace F1Racing.AI.Models
         /// <summary>Checks whether all raw features are finite, inside calibrated support bounds, and within RMS z-norm OOD bound.</summary>
         public bool IsWithinSupport(float[] rawInput)
         {
-            if (!IsValid || rawInput == null || rawInput.Length != Manifest.input_dim) return false;
-            bool hasBounds = Manifest.feature_min != null && Manifest.feature_max != null
-                          && Manifest.feature_min.Length == Manifest.input_dim && Manifest.feature_max.Length == Manifest.input_dim;
+            if (!IsValid || rawInput == null || rawInput.Length != _inDim) return false;
             float zSqSum = 0f;
-            int n = Manifest.input_dim;
-            for (int i = 0; i < n; i++)
+            float[] mean = _featureMean;
+            float[] std = _clampedStd;
+            if (_hasBounds)
+            {
+                float[] sMin = _supportMin;
+                float[] sMax = _supportMax;
+                for (int i = 0; i < _inDim; i++)
+                {
+                    float x = rawInput[i];
+                    if (!float.IsFinite(x)) return false;
+                    if (x < sMin[i] || x > sMax[i]) return false;
+                    float z = (x - mean[i]) / std[i];
+                    zSqSum += z * z;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _inDim; i++)
+                {
+                    float x = rawInput[i];
+                    if (!float.IsFinite(x)) return false;
+                    float z = (x - mean[i]) / std[i];
+                    zSqSum += z * z;
+                }
+            }
+            return !_checkMahalanobis || zSqSum <= _maxZSqSum;
+        }
+
+        /// <summary>
+        /// Single-pass standardization + support inspection (zero GC).
+        /// Returns false ONLY if any raw feature is non-finite or shape is invalid; outputs <paramref name="inSupport"/>
+        /// matching <see cref="IsWithinSupport"/> identically while filling clamped standardized features into <paramref name="normDst"/>.
+        /// </summary>
+        internal bool StandardizeAndInspectSupport(float[] rawInput, float[] normDst, out bool inSupport)
+        {
+            inSupport = false;
+            if (!IsValid || rawInput == null || normDst == null || rawInput.Length != _inDim || normDst.Length < _inDim)
+                return false;
+
+            bool boundsOk = true;
+            float zSqSum = 0f;
+            float[] mean = _featureMean;
+            float[] std = _clampedStd;
+            if (_hasBounds)
+            {
+                float[] sMin = _supportMin;
+                float[] sMax = _supportMax;
+                for (int i = 0; i < _inDim; i++)
+                {
+                    float x = rawInput[i];
+                    if (!float.IsFinite(x)) return false;
+                    if (x < sMin[i] || x > sMax[i]) boundsOk = false;
+                    float z = (x - mean[i]) / std[i];
+                    zSqSum += z * z;
+                    normDst[i] = z < -8f ? -8f : (z > 8f ? 8f : z);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _inDim; i++)
+                {
+                    float x = rawInput[i];
+                    if (!float.IsFinite(x)) return false;
+                    float z = (x - mean[i]) / std[i];
+                    zSqSum += z * z;
+                    normDst[i] = z < -8f ? -8f : (z > 8f ? 8f : z);
+                }
+            }
+
+            inSupport = boundsOk && (!_checkMahalanobis || zSqSum <= _maxZSqSum);
+            return true;
+        }
+
+        /// <summary>Single-pass finite check + clamped standardization (shared across ensemble members, zero GC).</summary>
+        internal bool StandardizeOnly(float[] rawInput, float[] normDst)
+        {
+            if (!IsValid || rawInput == null || normDst == null || rawInput.Length != _inDim || normDst.Length < _inDim)
+                return false;
+
+            float[] mean = _featureMean;
+            float[] std = _clampedStd;
+            for (int i = 0; i < _inDim; i++)
             {
                 float x = rawInput[i];
                 if (!float.IsFinite(x)) return false;
-                if (hasBounds)
-                {
-                    float margin = 0.25f * Mathf.Max(0.1f, Manifest.feature_max[i] - Manifest.feature_min[i]);
-                    if (x < Manifest.feature_min[i] - margin || x > Manifest.feature_max[i] + margin) return false;
-                }
-                float std = Mathf.Max(1e-6f, Manifest.feature_std[i]);
-                float z = (x - Manifest.feature_mean[i]) / std;
-                zSqSum += z * z;
-            }
-            if (Manifest.max_mahalanobis_z > 0f)
-            {
-                float rmsZ = Mathf.Sqrt(zSqSum / Math.Max(1, n));
-                if (rmsZ > Manifest.max_mahalanobis_z) return false;
+                float z = (x - mean[i]) / std[i];
+                normDst[i] = z < -8f ? -8f : (z > 8f ? 8f : z);
             }
             return true;
         }
 
-        /// <summary>Runs standardized forward pass writing raw model outputs into <paramref name="output"/> (zero GC).</summary>
+        /// <summary>Runs standardized forward pass writing raw model outputs into <paramref name="output"/> (zero GC on main thread).</summary>
         public bool ForwardRaw(float[] rawInput, float[] output, out float latencyMs)
         {
             latencyMs = 0f;
             if (!IsValid || rawInput == null || output == null
-                || rawInput.Length != Manifest.input_dim || output.Length < Manifest.output_dim)
+                || rawInput.Length != _inDim || output.Length < _outDim)
                 return false;
 
-            _sw.Restart();
-            int inDim = Manifest.input_dim;
-            for (int i = 0; i < inDim; i++)
+            long t0 = Stopwatch.GetTimestamp();
+            NeuralScratchWorkspace ws = AcquireScratch();
+            try
             {
-                float x = rawInput[i];
-                if (!float.IsFinite(x)) return false;
-                float std = Mathf.Max(1e-6f, Manifest.feature_std[i]);
-                float z = (x - Manifest.feature_mean[i]) / std;
-                _normBuf[i] = Mathf.Clamp(z, -8f, 8f);
+                if (!StandardizeOnly(rawInput, ws.NormBuf)) return false;
+                if (!ForwardNormalized(rawInput, ws.NormBuf, output, ws)) return false;
+            }
+            finally
+            {
+                ReleaseScratch(ws);
             }
 
-            if (_isResSwiGLU)
-            {
-                ForwardResSwiGLU(rawInput, output);
-            }
-            else
-            {
-                ForwardLegacyMlp(output);
-            }
-
-            for (int i = 0; i < Manifest.output_dim; i++)
-                if (!float.IsFinite(output[i])) return false;
-
-            _sw.Stop();
-            LastLatencyMs = _sw.Elapsed.TotalMilliseconds;
+            LastLatencyMs = (Stopwatch.GetTimestamp() - t0) * TicksToMs;
             latencyMs = (float)LastLatencyMs;
             return true;
         }
 
-        private void ForwardResSwiGLU(float[] rawInput, float[] output)
+        /// <summary>
+        /// Executes the network body using pre-standardized <paramref name="normInput"/> and caller-supplied
+        /// reusable <paramref name="ws"/> (zero GC, avoids repeating standardization &amp; timer overhead per ensemble member).
+        /// </summary>
+        internal bool ForwardNormalized(float[] rawInput, float[] normInput, float[] output, NeuralScratchWorkspace ws)
         {
-            ResSwiGLUSpec sp = _member.res_swiglu;
-            int inDim = Manifest.input_dim;
-            int nFreq = sp.num_frequencies;
-            int embDim = inDim * (1 + 2 * nFreq);
+            if (_isResSwiGLU)
+            {
+                ForwardResSwiGLU(rawInput, normInput, output, ws);
+            }
+            else
+            {
+                ForwardLegacyMlp(normInput, output, ws);
+            }
+
+            for (int i = 0; i < _outDim; i++)
+                if (!float.IsFinite(output[i])) return false;
+
+            return true;
+        }
+
+        private NeuralScratchWorkspace AcquireScratch()
+        {
+            if (Interlocked.CompareExchange(ref _scratchInUse, 1, 0) == 0)
+                return _primaryScratch;
+            // Only reached if two threads simultaneously run inference on the same network instance.
+            return CreateWorkspace(includeNorm: true);
+        }
+
+        private void ReleaseScratch(NeuralScratchWorkspace ws)
+        {
+            if (ReferenceEquals(ws, _primaryScratch))
+                Volatile.Write(ref _scratchInUse, 0);
+        }
+
+        private void ForwardResSwiGLU(float[] rawInput, float[] normInput, float[] output, NeuralScratchWorkspace ws)
+        {
+            ResSwiGLUSpec sp = _resSpec;
+            int inDim = _inDim;
+            int nFreq = _nFreq;
+            int embDim = _embDim;
+            float[] embBuf = ws.EmbBuf;
 
             // 1. Periodic/Fourier Numerical Embedding (PLR): [z, sin(2*pi*C*z), cos(2*pi*C*z)]
-            for (int i = 0; i < inDim; i++) _embBuf[i] = _normBuf[i];
+            for (int i = 0; i < inDim; i++) embBuf[i] = normInput[i];
             if (nFreq > 0)
             {
                 int sinOff = inDim;
@@ -295,56 +485,86 @@ namespace F1Racing.AI.Models
                 float[] freq = sp.plr_freq;
                 for (int i = 0; i < inDim; i++)
                 {
-                    float zTwoPi = TwoPi * _normBuf[i];
+                    float zTwoPi = TwoPi * normInput[i];
                     int row = i * nFreq;
                     for (int k = 0; k < nFreq; k++)
                     {
                         float angle = zTwoPi * freq[row + k];
-                        _embBuf[sinOff + row + k] = Mathf.Sin(angle);
-                        _embBuf[cosOff + row + k] = Mathf.Cos(angle);
+                        embBuf[sinOff + row + k] = Mathf.Sin(angle);
+                        embBuf[cosOff + row + k] = Mathf.Cos(angle);
                     }
                 }
             }
 
             // 2. Input projection: h = W_in * emb + b_in
-            int hDim = sp.hidden_dim;
-            int ffDim = sp.ff_dim;
-            float[] h = _bufA;
-            float[] hNorm = _bufB;
-            LinearForward(_embBuf, embDim, sp.in_weight, sp.in_bias, h, hDim);
+            int hDim = _hDim;
+            int ffDim = _ffDim;
+            float[] h = ws.BufA;
+            float[] hNorm = ws.BufB;
+            float[] gateBuf = ws.GateBuf;
+            LinearForward(embBuf, embDim, sp.in_weight, sp.in_bias, h, hDim);
 
             // 3. Pre-RMSNorm Residual SwiGLU blocks
-            if (sp.blocks != null)
+            SwiGLUBlockSpec[] blocks = _blocks;
+            if (blocks != null)
             {
-                for (int bi = 0; bi < sp.blocks.Length; bi++)
+                int hEnd4 = hDim - 3;
+                int ffEnd4 = ffDim - 3;
+                for (int bi = 0; bi < blocks.Length; bi++)
                 {
-                    SwiGLUBlockSpec blk = sp.blocks[bi];
+                    SwiGLUBlockSpec blk = blocks[bi];
                     RmsNorm(h, blk.norm_weight, hNorm, hDim);
 
                     float[] wg = blk.w_gate, bg = blk.b_gate;
                     float[] wv = blk.w_val, bv = blk.b_val;
                     for (int o = 0; o < ffDim; o++)
                     {
-                        float accG = bg[o];
-                        float accV = bv[o];
+                        float g0 = bg[o], g1 = 0f, g2 = 0f, g3 = 0f;
+                        float v0 = bv[o], v1 = 0f, v2 = 0f, v3 = 0f;
                         int row = o * hDim;
-                        for (int k = 0; k < hDim; k++)
+                        int k = 0;
+                        for (; k < hEnd4; k += 4)
+                        {
+                            int rk = row + k;
+                            float x0 = hNorm[k], x1 = hNorm[k + 1], x2 = hNorm[k + 2], x3 = hNorm[k + 3];
+                            g0 += wg[rk] * x0;
+                            g1 += wg[rk + 1] * x1;
+                            g2 += wg[rk + 2] * x2;
+                            g3 += wg[rk + 3] * x3;
+                            v0 += wv[rk] * x0;
+                            v1 += wv[rk + 1] * x1;
+                            v2 += wv[rk + 2] * x2;
+                            v3 += wv[rk + 3] * x3;
+                        }
+                        float accG = (g0 + g1) + (g2 + g3);
+                        float accV = (v0 + v1) + (v2 + v3);
+                        for (; k < hDim; k++)
                         {
                             float xk = hNorm[k];
                             accG += wg[row + k] * xk;
                             accV += wv[row + k] * xk;
                         }
                         // SiLU(g) * v
-                        _gateBuf[o] = (accG / (1f + Mathf.Exp(-accG))) * accV;
+                        gateBuf[o] = (accG / (1f + Mathf.Exp(-accG))) * accV;
                     }
 
                     // Residual add: h += W_out * gated + b_out
                     float[] wo = blk.w_out, bo = blk.b_out;
                     for (int o = 0; o < hDim; o++)
                     {
-                        float acc = bo[o];
+                        float s0 = bo[o], s1 = 0f, s2 = 0f, s3 = 0f;
                         int row = o * ffDim;
-                        for (int k = 0; k < ffDim; k++) acc += wo[row + k] * _gateBuf[k];
+                        int k = 0;
+                        for (; k < ffEnd4; k += 4)
+                        {
+                            int rk = row + k;
+                            s0 += wo[rk] * gateBuf[k];
+                            s1 += wo[rk + 1] * gateBuf[k + 1];
+                            s2 += wo[rk + 2] * gateBuf[k + 2];
+                            s3 += wo[rk + 3] * gateBuf[k + 3];
+                        }
+                        float acc = (s0 + s1) + (s2 + s3);
+                        for (; k < ffDim; k++) acc += wo[row + k] * gateBuf[k];
                         h[o] += acc;
                     }
                 }
@@ -352,22 +572,23 @@ namespace F1Racing.AI.Models
 
             // 4. Final RMSNorm + output head
             RmsNorm(h, sp.final_norm_weight, hNorm, hDim);
-            int outDim = Manifest.output_dim;
+            int outDim = _outDim;
             LinearForward(hNorm, hDim, sp.head_weight, sp.head_bias, output, outDim);
 
             // 5. Domain-informed prior residual skip
             if (_skipPaceResidual)
             {
-                int idx = Manifest.prior_skip_index;
+                int idx = _priorSkipIndex;
                 float maskSum = 0f;
-                for (int m = 5; m < 10 && m < rawInput.Length; m++) maskSum += rawInput[m];
+                int mEnd = Math.Min(10, rawInput.Length);
+                for (int m = 5; m < mEnd; m++) maskSum += rawInput[m];
                 float evGate = Mathf.Clamp01(maskSum);
-                output[0] = rawInput[idx] + evGate * (output[0] * Manifest.target_std + Manifest.target_mean);
+                output[0] = rawInput[idx] + evGate * (output[0] * _targetStd + _targetMean);
             }
             else if (_skipTacticalLogStyle)
             {
-                int idx = Manifest.prior_skip_index;
-                float pw = sp.prior_skip_weight;
+                int idx = _priorSkipIndex;
+                float pw = _priorSkipWeight;
                 for (int c = 0; c < outDim; c++)
                 {
                     float p = Mathf.Clamp(rawInput[idx + c], 1e-3f, 1f);
@@ -376,54 +597,88 @@ namespace F1Racing.AI.Models
             }
         }
 
-        private void ForwardLegacyMlp(float[] output)
+        private void ForwardLegacyMlp(float[] normInput, float[] output, NeuralScratchWorkspace ws)
         {
-            float[] curIn = _normBuf;
-            float[] curOut = _bufA;
-            int inLen = Manifest.input_dim;
+            float[] curIn = normInput;
+            float[] curOut = ws.BufA;
+            int inLen = _inDim;
+            DenseLayerSpec[] layers = _legacyLayers;
+            byte[] acts = _legacyAct;
 
-            for (int li = 0; li < _member.layers.Length; li++)
+            for (int li = 0; li < layers.Length; li++)
             {
-                DenseLayerSpec layer = _member.layers[li];
+                DenseLayerSpec layer = layers[li];
                 int outLen = layer.out_dim;
                 float[] w = layer.weights;
                 float[] b = layer.bias;
-                bool isRelu = string.Equals(layer.activation, "relu", StringComparison.OrdinalIgnoreCase);
-                bool isTanh = string.Equals(layer.activation, "tanh", StringComparison.OrdinalIgnoreCase);
+                byte act = acts[li];
+                int inEnd4 = inLen - 3;
 
                 for (int o = 0; o < outLen; o++)
                 {
-                    float acc = b[o];
+                    float s0 = b[o], s1 = 0f, s2 = 0f, s3 = 0f;
                     int row = o * inLen;
-                    for (int k = 0; k < inLen; k++) acc += w[row + k] * curIn[k];
-                    if (isRelu && acc < 0f) acc = 0f;
-                    else if (isTanh) acc = (float)Math.Tanh(acc);
+                    int k = 0;
+                    for (; k < inEnd4; k += 4)
+                    {
+                        int rk = row + k;
+                        s0 += w[rk] * curIn[k];
+                        s1 += w[rk + 1] * curIn[k + 1];
+                        s2 += w[rk + 2] * curIn[k + 2];
+                        s3 += w[rk + 3] * curIn[k + 3];
+                    }
+                    float acc = (s0 + s1) + (s2 + s3);
+                    for (; k < inLen; k++) acc += w[row + k] * curIn[k];
+                    if (act == ActRelu && acc < 0f) acc = 0f;
+                    else if (act == ActTanh) acc = (float)Math.Tanh(acc);
                     curOut[o] = acc;
                 }
 
                 curIn = curOut;
-                curOut = ReferenceEquals(curOut, _bufA) ? _bufB : _bufA;
+                curOut = ReferenceEquals(curOut, ws.BufA) ? ws.BufB : ws.BufA;
                 inLen = outLen;
             }
 
-            for (int i = 0; i < Manifest.output_dim; i++) output[i] = curIn[i];
+            for (int i = 0; i < _outDim; i++) output[i] = curIn[i];
         }
 
         private static void RmsNorm(float[] src, float[] weight, float[] dst, int len)
         {
-            float sumSq = 0f;
-            for (int i = 0; i < len; i++) sumSq += src[i] * src[i];
+            float s0 = 0f, s1 = 0f, s2 = 0f, s3 = 0f;
+            int i = 0;
+            int end4 = len - 3;
+            for (; i < end4; i += 4)
+            {
+                float a = src[i], b = src[i + 1], c = src[i + 2], d = src[i + 3];
+                s0 += a * a;
+                s1 += b * b;
+                s2 += c * c;
+                s3 += d * d;
+            }
+            float sumSq = (s0 + s1) + (s2 + s3);
+            for (; i < len; i++) sumSq += src[i] * src[i];
             float invRms = 1f / Mathf.Sqrt(sumSq / len + RmsNormEps);
-            for (int i = 0; i < len; i++) dst[i] = src[i] * invRms * weight[i];
+            for (i = 0; i < len; i++) dst[i] = src[i] * invRms * weight[i];
         }
 
         private static void LinearForward(float[] src, int inLen, float[] w, float[] b, float[] dst, int outLen)
         {
+            int end4 = inLen - 3;
             for (int o = 0; o < outLen; o++)
             {
-                float acc = b[o];
+                float s0 = b[o], s1 = 0f, s2 = 0f, s3 = 0f;
                 int row = o * inLen;
-                for (int k = 0; k < inLen; k++) acc += w[row + k] * src[k];
+                int k = 0;
+                for (; k < end4; k += 4)
+                {
+                    int rk = row + k;
+                    s0 += w[rk] * src[k];
+                    s1 += w[rk + 1] * src[k + 1];
+                    s2 += w[rk + 2] * src[k + 2];
+                    s3 += w[rk + 3] * src[k + 3];
+                }
+                float acc = (s0 + s1) + (s2 + s3);
+                for (; k < inLen; k++) acc += w[row + k] * src[k];
                 dst[o] = acc;
             }
         }
@@ -432,7 +687,7 @@ namespace F1Racing.AI.Models
         public bool ForwardSoftmax(float[] rawInput, float[] probs, out float latencyMs)
         {
             if (!ForwardRaw(rawInput, probs, out latencyMs)) return false;
-            return ApplyTemperatureSoftmax(probs, Manifest.output_dim, Manifest.temperature);
+            return ApplyTemperatureSoftmax(probs, _outDim, Manifest.temperature);
         }
 
         internal static bool ApplyTemperatureSoftmax(float[] logitsInPlace, int dim, float temperature)
@@ -441,103 +696,192 @@ namespace F1Racing.AI.Models
             float maxLogit = float.NegativeInfinity;
             for (int i = 0; i < dim; i++)
             {
-                logitsInPlace[i] /= temp;
-                if (logitsInPlace[i] > maxLogit) maxLogit = logitsInPlace[i];
+                float scaled = logitsInPlace[i] / temp;
+                logitsInPlace[i] = scaled;
+                if (scaled > maxLogit) maxLogit = scaled;
             }
             float sum = 0f;
             for (int i = 0; i < dim; i++)
             {
-                logitsInPlace[i] = Mathf.Exp(logitsInPlace[i] - maxLogit);
-                sum += logitsInPlace[i];
+                float e = Mathf.Exp(logitsInPlace[i] - maxLogit);
+                logitsInPlace[i] = e;
+                sum += e;
             }
             if (sum <= 1e-8f || !float.IsFinite(sum)) return false;
-            for (int i = 0; i < dim; i++) logitsInPlace[i] /= sum;
+            float invSum = 1f / sum;
+            for (int i = 0; i < dim; i++) logitsInPlace[i] *= invSum;
             return true;
         }
     }
 
     /// <summary>
     /// Phase 4 SOTA Tactical Response Deep Ensemble: aggregates temperature-calibrated probability distributions
-    /// across M members (works for both v1 1-member and v2 5-member ResSwiGLU ensembles) and computes Jensen-Shannon
-    /// epistemic divergence for safe OOD fallback (zero per-call GC).
+    /// across M members (works for both v1 1-member and v2 5-member ResSwiGLU ensembles) using a single shared
+    /// L1-resident scratch workspace and one-pass input standardization (zero per-call GC, thread-safe),
+    /// computing Jensen-Shannon epistemic divergence for smooth OOD blending and safe fallback.
     /// </summary>
     public sealed class TacticalResponseEnsembleModel
     {
+        private sealed class EnsembleScratch
+        {
+            public readonly float[] NormBuf;
+            public readonly float[] MemberOut;
+            public readonly NeuralScratchWorkspace MemberWorkspace;
+
+            public EnsembleScratch(int inDim, int outDim, int maxEmbDim, int maxHiddenBufLen, int maxGateDim)
+            {
+                NormBuf = new float[inDim];
+                MemberOut = new float[outDim];
+                MemberWorkspace = new NeuralScratchWorkspace(0, maxEmbDim, maxHiddenBufLen, maxGateDim);
+            }
+        }
+
         public ModelManifest Manifest { get; }
         public bool IsAvailable => _members != null && _members.Length > 0;
         public int MemberCount => _members != null ? _members.Length : 0;
+        public float LastEpistemicJs { get; private set; }
+        public float LastLatencyMs { get; private set; }
 
         private readonly NeuralMlpNetwork[] _members;
-        private readonly float[] _scratch;
+        private readonly int _inDim;
+        private readonly int _outDim;
+        private readonly float _temperature;
+        private readonly int _maxEmbDim;
+        private readonly int _maxHiddenBufLen;
+        private readonly int _maxGateDim;
+        private readonly EnsembleScratch _primaryScratch;
+        private int _scratchInUse;
 
         public TacticalResponseEnsembleModel(ModelManifest manifest)
         {
             Manifest = manifest;
             if (manifest == null || manifest.members == null || manifest.members.Length == 0) return;
             var list = new List<NeuralMlpNetwork>(manifest.members.Length);
+            int maxEmb = 0, maxHidden = 0, maxGate = 0;
             for (int i = 0; i < manifest.members.Length; i++)
             {
                 var net = new NeuralMlpNetwork(manifest, i);
-                if (net.IsValid) list.Add(net);
+                if (net.IsValid)
+                {
+                    list.Add(net);
+                    if (net.EmbDim > maxEmb) maxEmb = net.EmbDim;
+                    if (net.HiddenBufLen > maxHidden) maxHidden = net.HiddenBufLen;
+                    if (net.GateDim > maxGate) maxGate = net.GateDim;
+                }
             }
             if (list.Count == 0) return;
             _members = list.ToArray();
-            _scratch = new float[manifest.output_dim];
+            _inDim = manifest.input_dim;
+            _outDim = manifest.output_dim;
+            _temperature = manifest.temperature;
+            _maxEmbDim = maxEmb;
+            _maxHiddenBufLen = maxHidden;
+            _maxGateDim = maxGate;
+            _primaryScratch = new EnsembleScratch(_inDim, _outDim, _maxEmbDim, _maxHiddenBufLen, _maxGateDim);
         }
 
         public bool IsWithinSupport(float[] rawInput) =>
             IsAvailable && _members[0].IsWithinSupport(rawInput);
 
         /// <summary>
-        /// Runs all ensemble members, writes mean calibrated probabilities into <paramref name="probs"/>,
-        /// and outputs Jensen-Shannon epistemic divergence <paramref name="epistemicJs"/> and total CPU latency.
+        /// Runs all ensemble members (standardizing inputs once across all M members, 0 GC), writes mean calibrated
+        /// probabilities into <paramref name="probs"/>, and outputs Jensen-Shannon epistemic divergence and CPU latency.
         /// </summary>
-        public bool Predict(float[] rawInput, float[] probs, out float epistemicJs, out float latencyMs)
+        public bool Predict(float[] rawInput, float[] probs, out float epistemicJs, out float latencyMs) =>
+            PredictCore(rawInput, probs, requireSupport: false, out epistemicJs, out latencyMs);
+
+        /// <summary>
+        /// Fused single-pass support validation + standardization + M-member ensemble inference (0 GC).
+        /// Returns false immediately if inputs are non-finite or outside calibrated support bounds / RMS z-norm.
+        /// </summary>
+        public bool PredictIfSupported(float[] rawInput, float[] probs, out float epistemicJs, out float latencyMs) =>
+            PredictCore(rawInput, probs, requireSupport: true, out epistemicJs, out latencyMs);
+
+        private bool PredictCore(float[] rawInput, float[] probs, bool requireSupport, out float epistemicJs, out float latencyMs)
         {
             epistemicJs = 1f;
             latencyMs = 0f;
-            if (!IsAvailable || rawInput == null || probs == null || probs.Length < Manifest.output_dim)
+            if (!IsAvailable || rawInput == null || probs == null || rawInput.Length != _inDim || probs.Length < _outDim)
                 return false;
 
-            int dim = Manifest.output_dim;
-            for (int c = 0; c < dim; c++) probs[c] = 0f;
-
-            float memberEntropySum = 0f;
-            float totalMs = 0f;
-            int mCount = _members.Length;
-            for (int m = 0; m < mCount; m++)
+            long t0 = Stopwatch.GetTimestamp();
+            EnsembleScratch sc = AcquireScratch();
+            try
             {
-                if (!_members[m].ForwardSoftmax(rawInput, _scratch, out float ms)) return false;
-                totalMs += ms;
-                float hM = 0f;
+                if (requireSupport)
+                {
+                    if (!_members[0].StandardizeAndInspectSupport(rawInput, sc.NormBuf, out bool inSupport) || !inSupport)
+                        return false;
+                }
+                else
+                {
+                    if (!_members[0].StandardizeOnly(rawInput, sc.NormBuf))
+                        return false;
+                }
+
+                int dim = _outDim;
+                for (int c = 0; c < dim; c++) probs[c] = 0f;
+
+                float memberEntropySum = 0f;
+                int mCount = _members.Length;
+                float[] mOut = sc.MemberOut;
+                float[] normBuf = sc.NormBuf;
+                NeuralScratchWorkspace mWs = sc.MemberWorkspace;
+
+                for (int m = 0; m < mCount; m++)
+                {
+                    if (!_members[m].ForwardNormalized(rawInput, normBuf, mOut, mWs)) return false;
+                    if (!NeuralMlpNetwork.ApplyTemperatureSoftmax(mOut, dim, _temperature)) return false;
+
+                    float hM = 0f;
+                    for (int c = 0; c < dim; c++)
+                    {
+                        float p = mOut[c];
+                        probs[c] += p;
+                        if (p > 1e-7f) hM -= p * Mathf.Log(p);
+                    }
+                    memberEntropySum += hM;
+                }
+
+                float invM = 1f / mCount;
+                float hMean = 0f;
                 for (int c = 0; c < dim; c++)
                 {
-                    float p = _scratch[c];
-                    probs[c] += p;
-                    if (p > 1e-7f) hM -= p * Mathf.Log(p);
+                    float p = probs[c] * invM;
+                    probs[c] = p;
+                    if (p > 1e-7f) hMean -= p * Mathf.Log(p);
                 }
-                memberEntropySum += hM;
-            }
 
-            float invM = 1f / mCount;
-            float hMean = 0f;
-            for (int c = 0; c < dim; c++)
+                epistemicJs = Mathf.Max(0f, hMean - memberEntropySum * invM);
+                latencyMs = (float)((Stopwatch.GetTimestamp() - t0) * NeuralMlpNetwork.TicksToMs);
+                LastEpistemicJs = epistemicJs;
+                LastLatencyMs = latencyMs;
+                return true;
+            }
+            finally
             {
-                float p = probs[c] * invM;
-                probs[c] = p;
-                if (p > 1e-7f) hMean -= p * Mathf.Log(p);
+                ReleaseScratch(sc);
             }
+        }
 
-            epistemicJs = Mathf.Max(0f, hMean - memberEntropySum * invM);
-            latencyMs = totalMs;
-            return true;
+        private EnsembleScratch AcquireScratch()
+        {
+            if (Interlocked.CompareExchange(ref _scratchInUse, 1, 0) == 0)
+                return _primaryScratch;
+            return new EnsembleScratch(_inDim, _outDim, _maxEmbDim, _maxHiddenBufLen, _maxGateDim);
+        }
+
+        private void ReleaseScratch(EnsembleScratch sc)
+        {
+            if (ReferenceEquals(sc, _primaryScratch))
+                Volatile.Write(ref _scratchInUse, 0);
         }
     }
 
     /// <summary>
     /// M01 PlayerPacePredictor ensemble (v1 MLP or v2 5-member SOTA ResSwiGLU ensemble):
     /// predicts normalized clean player lap pace (ratio to track reference time), calibrated heteroscedastic variance,
-    /// and epistemic disagreement across ensemble members.
+    /// and epistemic disagreement across ensemble members using a zero-GC shared scratch workspace.
     /// </summary>
     public sealed class PlayerPaceEnsembleModel
     {
@@ -555,6 +899,22 @@ namespace F1Racing.AI.Models
             public float LatencyMs;
         }
 
+        private sealed class PaceScratch
+        {
+            public readonly float[] NormBuf;
+            public readonly float[] OutScratch;
+            public readonly float[] MemberMeans;
+            public readonly NeuralScratchWorkspace MemberWorkspace;
+
+            public PaceScratch(int inDim, int memberCount, int maxEmbDim, int maxHiddenBufLen, int maxGateDim)
+            {
+                NormBuf = new float[inDim];
+                OutScratch = new float[2];
+                MemberMeans = new float[memberCount];
+                MemberWorkspace = new NeuralScratchWorkspace(0, maxEmbDim, maxHiddenBufLen, maxGateDim);
+            }
+        }
+
         public ModelManifest Manifest { get; }
         public bool IsAvailable => _members != null && _members.Length > 0;
         public int MemberCount => _members != null ? _members.Length : 0;
@@ -562,76 +922,118 @@ namespace F1Racing.AI.Models
         private readonly NeuralMlpNetwork[] _members;
         private readonly bool _isV2DirectMean;
         private readonly float _varianceScale;
-        private readonly float[] _outScratch = new float[2];
-        private readonly float[] _memberMeans;
+        private readonly int _inDim;
+        private readonly int _maxEmbDim;
+        private readonly int _maxHiddenBufLen;
+        private readonly int _maxGateDim;
+        private readonly PaceScratch _primaryScratch;
+        private int _scratchInUse;
 
         public PlayerPaceEnsembleModel(ModelManifest manifest)
         {
             Manifest = manifest;
             if (manifest == null || manifest.members == null || manifest.members.Length == 0) return;
             var list = new List<NeuralMlpNetwork>(manifest.members.Length);
+            int maxEmb = 0, maxHidden = 0, maxGate = 0;
             for (int i = 0; i < manifest.members.Length; i++)
             {
                 var net = new NeuralMlpNetwork(manifest, i);
-                if (net.IsValid) list.Add(net);
+                if (net.IsValid)
+                {
+                    list.Add(net);
+                    if (net.EmbDim > maxEmb) maxEmb = net.EmbDim;
+                    if (net.HiddenBufLen > maxHidden) maxHidden = net.HiddenBufLen;
+                    if (net.GateDim > maxGate) maxGate = net.GateDim;
+                }
             }
             if (list.Count == 0) return;
             _members = list.ToArray();
-            _memberMeans = new float[_members.Length];
+            _inDim = manifest.input_dim;
+            _maxEmbDim = maxEmb;
+            _maxHiddenBufLen = maxHidden;
+            _maxGateDim = maxGate;
             _isV2DirectMean = manifest.schema_version >= 2
                            && string.Equals(manifest.prior_skip_mode, "pace_rolling_residual", StringComparison.OrdinalIgnoreCase);
             _varianceScale = manifest.variance_scale > 0f ? manifest.variance_scale : 1f;
+            _primaryScratch = new PaceScratch(_inDim, _members.Length, _maxEmbDim, _maxHiddenBufLen, _maxGateDim);
         }
 
         public Prediction Predict(float[] features)
         {
             var pred = new Prediction { Valid = false, InSupport = false, TotalStd = 0.25f };
-            if (!IsAvailable || features == null || features.Length != Manifest.input_dim) return pred;
+            if (!IsAvailable || features == null || features.Length != _inDim) return pred;
 
-            bool inSupport = _members[0].IsWithinSupport(features);
-            float totalLatency = 0f;
-            float meanSum = 0f;
-            float aleatoricSum = 0f;
-
-            for (int i = 0; i < _members.Length; i++)
+            long t0 = Stopwatch.GetTimestamp();
+            PaceScratch sc = AcquireScratch();
+            try
             {
-                if (!_members[i].ForwardRaw(features, _outScratch, out float ms)) return pred;
-                totalLatency += ms;
+                if (!_members[0].StandardizeAndInspectSupport(features, sc.NormBuf, out bool inSupport))
+                    return pred;
 
-                float mean = _isV2DirectMean
-                    ? _outScratch[0]
-                    : _outScratch[0] * Manifest.target_std + Manifest.target_mean;
-                float logVar = Mathf.Clamp(_outScratch[1], -9f, -1f);
-                float var = Mathf.Exp(logVar);
-                if (!float.IsFinite(mean) || !float.IsFinite(var)) return pred;
+                float meanSum = 0f;
+                float aleatoricSum = 0f;
+                float[] outScratch = sc.OutScratch;
+                float[] memberMeans = sc.MemberMeans;
+                float[] normBuf = sc.NormBuf;
+                NeuralScratchWorkspace mWs = sc.MemberWorkspace;
+                int mCount = _members.Length;
 
-                _memberMeans[i] = mean;
-                meanSum += mean;
-                aleatoricSum += var;
+                for (int i = 0; i < mCount; i++)
+                {
+                    if (!_members[i].ForwardNormalized(features, normBuf, outScratch, mWs)) return pred;
+
+                    float mean = _isV2DirectMean
+                        ? outScratch[0]
+                        : outScratch[0] * Manifest.target_std + Manifest.target_mean;
+                    float logVar = Mathf.Clamp(outScratch[1], -9f, -1f);
+                    float var = Mathf.Exp(logVar);
+                    if (!float.IsFinite(mean) || !float.IsFinite(var)) return pred;
+
+                    memberMeans[i] = mean;
+                    meanSum += mean;
+                    aleatoricSum += var;
+                }
+
+                float invM = 1f / mCount;
+                float ensMean = meanSum * invM;
+                float aleatoric = aleatoricSum * invM;
+                float epistemic = 0f;
+                for (int i = 0; i < mCount; i++)
+                {
+                    float d = memberMeans[i] - ensMean;
+                    epistemic += d * d;
+                }
+                epistemic *= invM;
+
+                // Total calibrated predictive variance (law of total variance * split-conformal calibration scale)
+                float totalVar = Mathf.Max(1e-6f, (aleatoric + epistemic) * _varianceScale);
+                pred.Valid = true;
+                pred.InSupport = inSupport;
+                pred.NormalizedPaceMean = Mathf.Clamp(ensMean, 0.70f, 1.60f);
+                pred.AleatoricVariance = aleatoric;
+                pred.EpistemicVariance = epistemic;
+                pred.EnsembleDisagreement = Mathf.Sqrt(epistemic);
+                pred.TotalStd = Mathf.Sqrt(totalVar);
+                pred.LatencyMs = (float)((Stopwatch.GetTimestamp() - t0) * NeuralMlpNetwork.TicksToMs);
+                return pred;
             }
-
-            float invM = 1f / _members.Length;
-            float ensMean = meanSum * invM;
-            float aleatoric = aleatoricSum * invM;
-            float epistemic = 0f;
-            for (int i = 0; i < _members.Length; i++)
+            finally
             {
-                float d = _memberMeans[i] - ensMean;
-                epistemic += d * d;
+                ReleaseScratch(sc);
             }
-            epistemic *= invM;
+        }
 
-            // Total calibrated predictive variance (law of total variance * split-conformal calibration scale)
-            float totalVar = Mathf.Max(1e-6f, (aleatoric + epistemic) * _varianceScale);
-            pred.Valid = true;
-            pred.InSupport = inSupport;
-            pred.NormalizedPaceMean = Mathf.Clamp(ensMean, 0.70f, 1.60f);
-            pred.AleatoricVariance = aleatoric;
-            pred.EpistemicVariance = epistemic;
-            pred.EnsembleDisagreement = Mathf.Sqrt(epistemic);
-            pred.TotalStd = Mathf.Sqrt(totalVar);
-            pred.LatencyMs = totalLatency;
-            return pred;
+        private PaceScratch AcquireScratch()
+        {
+            if (Interlocked.CompareExchange(ref _scratchInUse, 1, 0) == 0)
+                return _primaryScratch;
+            return new PaceScratch(_inDim, _members.Length, _maxEmbDim, _maxHiddenBufLen, _maxGateDim);
+        }
+
+        private void ReleaseScratch(PaceScratch sc)
+        {
+            if (ReferenceEquals(sc, _primaryScratch))
+                Volatile.Write(ref _scratchInUse, 0);
         }
     }
 

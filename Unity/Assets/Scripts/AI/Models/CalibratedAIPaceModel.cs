@@ -39,7 +39,7 @@ namespace F1Racing.AI.Models
     /// M02 CalibratedAIPaceModel (architecture v1.1/v1.2 B8 &amp; sequence Phase 5):
     /// Empirical monotonic lookup/interpolation table mapping (track_id, difficulty, skill_offset, traffic)
     /// to (expected_AI_lap_time_s, empirical_std_s, supported). Built offline from automated Unity sweeps
-    /// locked to the selected tactical driver version. Includes a safe parametric fallback if no asset is present.
+    /// locked to the selected tactical driver version. Zero-GC lookups with safe parametric fallback.
     /// </summary>
     public sealed class CalibratedAIPaceModel
     {
@@ -53,7 +53,8 @@ namespace F1Racing.AI.Models
         }
 
         private readonly CalibratedPaceTableAsset _asset;
-        private readonly Dictionary<string, TrackPaceTable> _tableCache;
+        private readonly Dictionary<string, TrackPaceTable> _cleanAirTables;
+        private readonly Dictionary<string, TrackPaceTable> _trafficTables;
 
         public string DriverVersion => _asset != null ? _asset.driver_version : "fallback-uncalibrated";
         public bool HasCalibratedTables => _asset != null && _asset.tables != null && _asset.tables.Length > 0;
@@ -63,11 +64,16 @@ namespace F1Racing.AI.Models
             _asset = asset;
             if (asset != null && asset.tables != null && asset.tables.Length > 0)
             {
-                _tableCache = new Dictionary<string, TrackPaceTable>(asset.tables.Length, StringComparer.OrdinalIgnoreCase);
-                foreach (TrackPaceTable t in asset.tables)
+                _cleanAirTables = new Dictionary<string, TrackPaceTable>(asset.tables.Length, StringComparer.OrdinalIgnoreCase);
+                _trafficTables = new Dictionary<string, TrackPaceTable>(asset.tables.Length, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < asset.tables.Length; i++)
                 {
-                    if (t != null && !string.IsNullOrEmpty(t.track_id) && !string.IsNullOrEmpty(t.traffic_mode))
-                        _tableCache[$"{t.track_id}|{t.traffic_mode}"] = t;
+                    TrackPaceTable t = asset.tables[i];
+                    if (t == null || string.IsNullOrEmpty(t.track_id) || string.IsNullOrEmpty(t.traffic_mode)) continue;
+                    if (string.Equals(t.traffic_mode, "traffic", StringComparison.OrdinalIgnoreCase))
+                        _trafficTables[t.track_id] = t;
+                    else
+                        _cleanAirTables[t.track_id] = t;
                 }
             }
         }
@@ -87,14 +93,28 @@ namespace F1Racing.AI.Models
             }
         }
 
+        /// <summary>Zero-GC table resolution (used internally by MPC to resolve once across an entire candidate search).</summary>
+        internal TrackPaceTable ResolveTable(string trackId, bool traffic)
+        {
+            if (string.IsNullOrEmpty(trackId)) return null;
+            if (traffic && _trafficTables != null && _trafficTables.TryGetValue(trackId, out TrackPaceTable tt))
+                return tt;
+            if (_cleanAirTables != null && _cleanAirTables.TryGetValue(trackId, out TrackPaceTable ct))
+                return ct;
+            return null;
+        }
+
         /// <summary>
         /// Queries expected AI lap time (seconds) and empirical std for a given track, effective difficulty, and traffic regime.
+        /// Zero per-call GC allocations.
         /// </summary>
-        public QueryResult Predict(string trackId, float difficulty, bool traffic, float fallbackReferenceLapS = 43.0f)
+        public QueryResult Predict(string trackId, float difficulty, bool traffic, float fallbackReferenceLapS = 43.0f) =>
+            PredictResolved(ResolveTable(trackId, traffic), difficulty, traffic, fallbackReferenceLapS);
+
+        /// <summary>Evaluates a pre-resolved <see cref="TrackPaceTable"/> with zero dictionary lookups and zero GC.</summary>
+        internal QueryResult PredictResolved(TrackPaceTable table, float difficulty, bool traffic, float fallbackReferenceLapS = 43.0f)
         {
             float d = float.IsFinite(difficulty) ? Mathf.Clamp01(difficulty) : 0.5f;
-            TrackPaceTable table = FindTable(trackId, traffic ? "traffic" : "clean_air")
-                                ?? FindTable(trackId, "clean_air");
 
             if (table == null || table.entries == null || table.entries.Length < 2)
             {
@@ -137,51 +157,70 @@ namespace F1Racing.AI.Models
                 };
             }
 
-            for (int i = 0; i < last; i++)
+            // Binary search for segment containing d (O(log N), zero allocations).
+            int lo = 0, hi = last;
+            while (hi - lo > 1)
             {
-                if (d >= e[i].difficulty && d <= e[i + 1].difficulty)
-                {
-                    float span = Mathf.Max(1e-5f, e[i + 1].difficulty - e[i].difficulty);
-                    float t = (d - e[i].difficulty) / span;
-                    return new QueryResult
-                    {
-                        ExpectedLapTimeS = Mathf.Lerp(e[i].expected_lap_s, e[i + 1].expected_lap_s, t),
-                        StdLapTimeS = Mathf.Max(0.05f, Mathf.Lerp(e[i].std_lap_s, e[i + 1].std_lap_s, t)),
-                        ReferenceLapTimeS = table.reference_lap_s,
-                        Supported = inBounds,
-                        DriverVersion = table.driver_version,
-                    };
-                }
+                int mid = (lo + hi) >> 1;
+                if (d >= e[mid].difficulty) lo = mid;
+                else hi = mid;
             }
-
+            float span = Mathf.Max(1e-5f, e[hi].difficulty - e[lo].difficulty);
+            float t = (d - e[lo].difficulty) / span;
             return new QueryResult
             {
-                ExpectedLapTimeS = e[last].expected_lap_s,
-                StdLapTimeS = Mathf.Max(0.05f, e[last].std_lap_s),
+                ExpectedLapTimeS = Mathf.Lerp(e[lo].expected_lap_s, e[hi].expected_lap_s, t),
+                StdLapTimeS = Mathf.Max(0.05f, Mathf.Lerp(e[lo].std_lap_s, e[hi].std_lap_s, t)),
                 ReferenceLapTimeS = table.reference_lap_s,
-                Supported = false,
+                Supported = inBounds,
                 DriverVersion = table.driver_version,
             };
         }
 
-        /// <summary>Inverse lookup (used by A08 ConservativeFallback rule baseline): finds difficulty matching target lap time.</summary>
+        /// <summary>
+        /// Exact zero-GC inverse lookup (used by A08 ConservativeFallback rule baseline):
+        /// analytically inverts the monotonic piecewise-linear pace table (or fallback curve) for <paramref name="targetLapS"/>.
+        /// </summary>
         public float DifficultyForTargetLapTime(string trackId, float targetLapS, bool traffic, float fallbackReferenceLapS = 43.0f)
         {
             if (!float.IsFinite(targetLapS) || targetLapS <= 1f) return 0.5f;
+            TrackPaceTable table = ResolveTable(trackId, traffic);
+
+            if (table == null || table.entries == null || table.entries.Length < 2)
+            {
+                float refT = fallbackReferenceLapS > 5f ? fallbackReferenceLapS : 43.0f;
+                float trafficOff = traffic ? 0.65f : 0f;
+                float frac = (1.28f - (targetLapS - trafficOff) / refT) / 0.28f;
+                return Mathf.Pow(Mathf.Clamp01(frac), 1f / 0.85f);
+            }
+
+            PaceTableEntry[] e = table.entries;
+            int last = e.Length - 1;
+            if (targetLapS >= e[0].expected_lap_s) return Mathf.Clamp01(e[0].difficulty);
+            if (targetLapS <= e[last].expected_lap_s) return Mathf.Clamp01(e[last].difficulty);
+
+            for (int i = 0; i < last; i++)
+            {
+                float hiLap = e[i].expected_lap_s;
+                float loLap = e[i + 1].expected_lap_s;
+                if (targetLapS <= hiLap && targetLapS >= loLap)
+                {
+                    float span = hiLap - loLap;
+                    if (span <= 1e-5f) return Mathf.Clamp01(0.5f * (e[i].difficulty + e[i + 1].difficulty));
+                    float t = (hiLap - targetLapS) / span;
+                    return Mathf.Clamp01(Mathf.Lerp(e[i].difficulty, e[i + 1].difficulty, t));
+                }
+            }
+
+            // Fallback scan if an external table is non-monotonic.
             float bestD = 0.5f, bestErr = float.MaxValue;
             for (int i = 0; i <= 100; i++)
             {
                 float d = i * 0.01f;
-                float err = Mathf.Abs(Predict(trackId, d, traffic, fallbackReferenceLapS).ExpectedLapTimeS - targetLapS);
+                float err = Mathf.Abs(PredictResolved(table, d, traffic, fallbackReferenceLapS).ExpectedLapTimeS - targetLapS);
                 if (err < bestErr) { bestErr = err; bestD = d; }
             }
             return bestD;
-        }
-
-        private TrackPaceTable FindTable(string trackId, string trafficMode)
-        {
-            if (_tableCache == null || string.IsNullOrEmpty(trackId)) return null;
-            return _tableCache.TryGetValue($"{trackId}|{trafficMode}", out TrackPaceTable t) ? t : null;
         }
     }
 
@@ -244,13 +283,19 @@ namespace F1Racing.AI.Models
             dst[15] = st.IsQualifying ? 1f : 0f;
         }
 
-        /// <summary>Advances the forecast by one lap given candidate AI difficulty <paramref name="candidateDifficulty"/>.</summary>
+        /// <summary>
+        /// Advances the forecast by one lap given candidate AI difficulty <paramref name="candidateDifficulty"/>.
+        /// Pass optional scratch arrays (<paramref name="featureScratch"/> and rolling history buffers) for 0-GC rollouts.
+        /// </summary>
         public static StepOutput Step(
             in ForecastState state,
             float candidateDifficulty,
             PlayerPaceEnsembleModel playerModel,
             CalibratedAIPaceModel aiModel,
-            float[] featureScratch = null)
+            float[] featureScratch = null,
+            float[] nextPaceScratch = null,
+            float[] nextRealScratch = null,
+            float[] nextPredScratch = null)
         {
             float[] feats = featureScratch ?? new float[PlayerPaceEnsembleModel.FeatureCount];
             EncodeM01Features(state, feats);
@@ -292,7 +337,8 @@ namespace F1Racing.AI.Models
 
             // Apply runtime additive personalization correction b_{player, track} (Phase 6: T_human = T_base + b).
             float predPlayerLapS = playerNormMean * refS + state.PersonalCorrectionS;
-            float stepVarPlayerS2 = Mathf.Pow(playerStdNorm * refS, 2f);
+            float stdPlayerS = playerStdNorm * refS;
+            float stepVarPlayerS2 = stdPlayerS * stdPlayerS;
             float stepVarAiS2 = aiQ.StdLapTimeS * aiQ.StdLapTimeS;
             float nextAccumVar = state.AccumulatedVarianceS2 + stepVarPlayerS2 + stepVarAiS2;
 
@@ -300,18 +346,19 @@ namespace F1Racing.AI.Models
             float nextGap = state.GapAligned ? state.CumulativeGapS + (predPlayerLapS - aiQ.ExpectedLapTimeS) : float.NaN;
 
             // 4. Roll history window forward with predicted-value mask (real evidence count NEVER increases!).
-            var nextPace = new float[5];
-            var nextReal = new float[5];
-            var nextPred = new float[5];
-            nextPace[0] = predPlayerLapS / Mathf.Max(5f, refS);
-            nextReal[0] = 0f; // predicted, NOT a real observation!
-            nextPred[0] = 1f;
-            for (int i = 1; i < 5; i++)
+            //    Copy backwards (4 -> 1) so caller may safely alias scratch buffers in-place.
+            float[] nextPace = nextPaceScratch != null && nextPaceScratch.Length >= 5 ? nextPaceScratch : new float[5];
+            float[] nextReal = nextRealScratch != null && nextRealScratch.Length >= 5 ? nextRealScratch : new float[5];
+            float[] nextPred = nextPredScratch != null && nextPredScratch.Length >= 5 ? nextPredScratch : new float[5];
+            for (int i = 4; i >= 1; i--)
             {
                 nextPace[i] = state.RecentPaceNorm != null && i - 1 < state.RecentPaceNorm.Length ? state.RecentPaceNorm[i - 1] : 0f;
                 nextReal[i] = state.RecentRealMask != null && i - 1 < state.RecentRealMask.Length ? state.RecentRealMask[i - 1] : 0f;
                 nextPred[i] = state.RecentPredictedMask != null && i - 1 < state.RecentPredictedMask.Length ? state.RecentPredictedMask[i - 1] : 0f;
             }
+            nextPace[0] = predPlayerLapS / Mathf.Max(5f, refS);
+            nextReal[0] = 0f; // predicted, NOT a real observation!
+            nextPred[0] = 1f;
 
             ForecastState next = state;
             next.CumulativeGapS = nextGap;

@@ -138,6 +138,7 @@ public static class SeamSelfCheck
         Check(reset, "a car making no progress in clear road (stopped or circling) is reset as stuck");
 
         CheckRacingLine();
+        CheckSmoothDrivingAndUpgradedScripted();
         CheckTactics();
         CheckActionConditionedTacticsAndStyle();
         CheckPolicyAndAdaptationPipeline();
@@ -246,6 +247,167 @@ public static class SeamSelfCheck
         foreach (float k in RacingLine.CurvaturesOf(RacingLine.Points(centre, right, o))) kLine = Mathf.Max(kLine, Mathf.Abs(k));
         Check(maxAbsO <= 6f + 1e-4f, "racing line stays inside the usable width");
         Check(kLine < 0.8f * kCentre, $"racing line opens the corners (max curvature {kLine:F4} vs centre {kCentre:F4})");
+    }
+
+    /// <summary>Smooth PathFollower/PaceController/SpeedProfile interpolation, driver line variation, and upgraded ScriptedTacticalDriver.</summary>
+    private static void CheckSmoothDrivingAndUpgradedScripted()
+    {
+        // 1. SpeedProfile smooth linear interpolation across adjacent samples & wrap-around.
+        const float loopLen = 200f;
+        var dist = new float[20];
+        var straight = new float[20];
+        var caps = new float[20];
+        for (int i = 0; i < 20; i++) { dist[i] = i * 10f; caps[i] = i == 5 ? 30f : 100f; }
+        SpeedProfile sp = SpeedProfile.Build(dist, straight, loopLen, 50f, 15f, 0.002f, 15f, null, caps);
+        float v4 = sp.Speeds[4], v5 = sp.Speeds[5];
+        Check(Mathf.Abs(sp.TargetAt(45f) - 0.5f * (v4 + v5)) < 1e-3f,
+              $"SpeedProfile.TargetAt linearly interpolates midpoint between samples (got {sp.TargetAt(45f):F3} vs {0.5f * (v4 + v5):F3})");
+        float vWrap = sp.TargetAt(195f);
+        Check(Mathf.Abs(vWrap - 0.5f * (sp.Speeds[19] + sp.Speeds[0])) < 1e-3f,
+              "SpeedProfile.TargetAt wraps smoothly across the start/finish line");
+        float limMid = sp.LimitAt(45f);
+        Check(Mathf.Abs(limMid - 0.5f * (sp.LimitAt(40f) + sp.LimitAt(50f))) < 1e-3f,
+              "SpeedProfile.LimitAt linearly interpolates smoothly");
+
+        // 2. PathFollower.SteerSmoothed: excess-only yaw damping (no turn-in overdrive), micro-jitter suppression, slew cap, NaN guard.
+        float sBase = PathFollower.SteerSmoothed(new Vector3(1.5f, 0f, 35f), 3f, 12f, 70f, 0f, 0f, 0f, 0.02f, out float rawD);
+        float sTurnIn = PathFollower.SteerSmoothed(new Vector3(1.5f, 0f, 35f), 3f, 12f, 70f, 0f, 0.08f, 0f, 0.02f, out _);
+        float sYawOver = PathFollower.SteerSmoothed(new Vector3(1.5f, 0f, 35f), 3f, 12f, 70f, 0f, 1.5f, 0f, 0.02f, out _);
+        float sDriftOut = PathFollower.SteerSmoothed(new Vector3(0f, 0f, 35f), 3f, 12f, 70f, 3.0f, 0f, 0f, 0.02f, out _);
+        float sMicroJitter = PathFollower.SteerSmoothed(new Vector3(0f, 0f, 45f), 3f, 12f, 85f, 0.15f, 0.02f, 0f, 0.02f, out _);
+        Check(float.IsFinite(sBase) && rawD > 0f && sBase > 0f, "SteerSmoothed steers toward target with finite demand");
+        Check(Mathf.Approximately(sTurnIn, sBase), $"SteerSmoothed does not overdrive steering while turning in (|yaw| < |desiredYaw|, {sTurnIn:F4} vs {sBase:F4})");
+        Check(sYawOver < sBase, "SteerSmoothed excess yaw-rate phase-lead damping arrests overshoot");
+        Check(sDriftOut < 0f, "SteerSmoothed lateral-velocity damping counters outward drift");
+        Check(Mathf.Abs(sMicroJitter) < 0.002f, $"SteerSmoothed suppresses tiny high-speed straight jitter (got {sMicroJitter:F5})");
+        float sSlew = PathFollower.SteerSmoothed(new Vector3(15f, 0f, 10f), 3f, 12f, 80f, 0f, 0f, 0f, 0.02f, out _);
+        Check(sSlew > 0f && sSlew <= 0.20f, $"SteerSmoothed enforces high-speed slew cap per tick (got {sSlew:F3})");
+        Check(PathFollower.SteerSmoothed(new Vector3(float.NaN, 0f, 10f), 3f, 12f, 50f, 0f, 0f, 0f, 0.02f, out float nanD) == 0f && nanD == 0f,
+              "SteerSmoothed safely zeroes NaN target");
+
+        // 3. PathFollower.SlewLateralOffset: smooth monotonic S-curve without overshoot + clamp velocity zeroing.
+        float off = 0f, vel = 0f, prevOff = -1f;
+        bool monotonic = true;
+        for (int step = 0; step < 120; step++)
+        {
+            off = PathFollower.SlewLateralOffset(off, 3.5f, ref vel, 0.30f, 4.0f, 10f, 0.02f, -6f, 6f);
+            monotonic &= off >= prevOff - 1e-4f && off <= 3.5f + 1e-3f;
+            prevOff = off;
+        }
+        Check(monotonic && Mathf.Abs(off - 3.5f) < 0.05f, $"SlewLateralOffset converges smoothly without overshoot (end={off:F3})");
+        float clampVel = 5f;
+        float clamped = PathFollower.SlewLateralOffset(5.95f, 8.0f, ref clampVel, 0.25f, 4f, 12f, 0.05f, -6f, 6f);
+        Check(Mathf.Approximately(clamped, 6f) && clampVel == 0f, "SlewLateralOffset clamps at boundary and zeroes velocity");
+
+        // 4. PaceController 7-arg smooth coast-to-trail-brake, friction-circle trail-brake bleed & corner-exit throttle trim.
+        PaceSettings pace = PaceProfileMapper.Map(0.8f, new OpponentIdentity("Pace", 0f, 0.5f, Color.white));
+        PaceController.Command(50f, 50f, pace, 0f, 0f, out float t0, out float b0);
+        PaceController.Command(50.5f, 50f, pace, 0f, 0f, out float tCoast, out float bCoast);
+        PaceController.Command(51.0f, 50f, pace, 0f, 0f, out float tZero, out float bZero);
+        PaceController.Command(52.0f, 50f, pace, 0f, 0f, out float tTrail, out float bTrail);
+        PaceController.Command(52.0f, 50f, pace, 0.95f, 0f, out _, out float bTrailTurn);
+        Check(t0 > tCoast && tCoast > tZero && Mathf.Abs(tZero) < 1e-4f && b0 == 0f && bCoast == 0f && bZero == 0f && tTrail == 0f && bTrail > 0f && bTrail < 0.6f,
+              $"PaceController transitions continuously from cruise -> coast -> trail-brake (t={t0:F2}/{tCoast:F2}/{tZero:F2}, b={bZero:F2}/{bTrail:F2})");
+        Check(bTrailTurn > 0f && bTrailTurn < bTrail, $"PaceController friction-circle bleeds moderate brake on hard turn-in ({bTrailTurn:F3} < {bTrail:F3})");
+        PaceController.Command(40f, 60f, pace, 0f, 0f, out float tStraight, out _);
+        PaceController.Command(40f, 60f, pace, 0.70f, 0f, out float tMidLock, out _);
+        PaceController.Command(40f, 60f, pace, 0.95f, 0f, out float tLock, out _);
+        PaceController.Command(40f, 60f, pace, 0f, 12f, out float tSlip, out _);
+        Check(Mathf.Approximately(tMidLock, tStraight) && tLock < tStraight && tSlip < tStraight,
+              "PaceController keeps full exit power up to 72% lock and progressively trims past peak lock/slip");
+
+        // 4b. DrivingSafetyFilter smooth slipstream approach ease & urgency-scaled braking.
+        var drsFull = new VehicleCommand { Throttle = 1f, Drs = true };
+        // contactS = 0.55 * 60 / 20 = 1.65 s (in (1.50, 1.80] ease band) -> keeps DRS open while gently easing throttle.
+        VehicleCommand slipEase = DrivingSafetyFilter.Apply(drsFull, 60f, 0.55f, 20f);
+        Check(slipEase.Drs && slipEase.Throttle > 0.35f && slipEase.Throttle < 0.99f && slipEase.Brake == 0f,
+              $"DrivingSafetyFilter eases throttle smoothly in (1.50, 1.80]s slipstream approach while keeping DRS (thr={slipEase.Throttle:F2}, drs={slipEase.Drs})");
+        // Urgency-scaled braking below 0.75s: gentle at 0.66s (0.22 * 60 / 20), stronger at 0.30s (0.10 * 60 / 20, RacingHeadwayS).
+        VehicleCommand brkMild = DrivingSafetyFilter.Apply(drsFull, 60f, 0.22f, 20f, DrivingSafetyFilter.RacingHeadwayS);
+        VehicleCommand brkUrgent = DrivingSafetyFilter.Apply(drsFull, 60f, 0.10f, 20f, DrivingSafetyFilter.RacingHeadwayS);
+        Check(brkMild.Brake > 0f && brkUrgent.Brake > brkMild.Brake + 0.1f,
+              $"DrivingSafetyFilter urgency-scales braking cleanly ({brkMild.Brake:F2} < {brkUrgent.Brake:F2})");
+
+        // 5. RacingLine.ShapeOffsets: distinct driver lines clamped strictly inside +-maxOffsetM, low straight curvature, corner bias fade.
+        const int lineN = 120;
+        var baseOff = new float[lineN];
+        var baseK = new float[lineN];
+        for (int i = 0; i < lineN; i++)
+        {
+            float theta = i * (2f * Mathf.PI / lineN);
+            baseOff[i] = 4.5f * Mathf.Sin(theta);
+            baseK[i] = (i >= 25 && i <= 45) ? 0.015f : 0f;
+        }
+        var aggDriver = new OpponentIdentity("Max Verstappen", 0.08f, 0.92f, Color.blue, 0.95f, 0.92f, 0.35f, "VER", 3, "Red Bull Racing");
+        var smoothDriver = new OpponentIdentity("Valtteri Bottas", -0.01f, 0.44f, Color.black, 0.58f, 0.64f, 0.82f, "BOT", 77, "Cadillac");
+        const float maxOff = 5.5f;
+        float[] offAgg = RacingLine.ShapeOffsets(baseOff, baseK, lineN * 5f, aggDriver, maxOff);
+        float[] offSmooth = RacingLine.ShapeOffsets(baseOff, baseK, lineN * 5f, smoothDriver, maxOff);
+        float maxDiff = 0f, maxBound = 0f;
+        for (int i = 0; i < lineN; i++)
+        {
+            maxDiff = Mathf.Max(maxDiff, Mathf.Abs(offAgg[i] - offSmooth[i]));
+            maxBound = Mathf.Max(maxBound, Mathf.Max(Mathf.Abs(offAgg[i]), Mathf.Abs(offSmooth[i])));
+        }
+        Check(maxBound <= maxOff + 1e-4f, $"RacingLine.ShapeOffsets stays strictly inside +-{maxOff}m (got {maxBound:F3})");
+        Check(maxDiff > 0.15f, $"RacingLine.ShapeOffsets gives drivers distinct realistic lines (maxDiff={maxDiff:F3}m)");
+        // Straight-line hash bias must fade smoothly to 0 inside corners with low transition curvature (no lateral snap!).
+        var flatOff = new float[lineN];
+        var cloneA = new OpponentIdentity("DriverAlpha", 0f, 0.7f, Color.white, 0.75f, 0.7f, 0.5f, "ALP", 10, "TeamA");
+        var cloneB = new OpponentIdentity("DriverOmega", 0f, 0.7f, Color.white, 0.75f, 0.7f, 0.5f, "OMG", 99, "TeamB");
+        float[] offA = RacingLine.ShapeOffsets(flatOff, baseK, lineN * 5f, cloneA, maxOff);
+        float[] offB = RacingLine.ShapeOffsets(flatOff, baseK, lineN * 5f, cloneB, maxOff);
+        float maxStraightCurv = 0f;
+        for (int i = 0; i < lineN; i++)
+        {
+            float d2 = Mathf.Abs(offA[(i + 1) % lineN] - 2f * offA[i] + offA[(i - 1 + lineN) % lineN]) / 25f;
+            maxStraightCurv = Mathf.Max(maxStraightCurv, d2);
+        }
+        Check(Mathf.Abs(offA[35] - offB[35]) < 1e-4f && Mathf.Abs(offA[90] - offB[90]) > 0.05f && maxStraightCurv < 0.005f,
+              $"RacingLine.ShapeOffsets fades straight bias smoothly into corners (apexDiff={Mathf.Abs(offA[35] - offB[35]):F5}, straightDiff={Mathf.Abs(offA[90] - offB[90]):F3}, maxCurv={maxStraightCurv:F5})");
+
+        // 6. Upgraded ScriptedTacticalDriver (ScriptedTacticalContext): braking lock, closing-speed early overtake, 1-move defense, safe merge-back.
+        var scripted = new ScriptedTacticalDriver();
+        var baseCtx = new ScriptedTacticalContext
+        {
+            Now = 10f, SelfSpeedMs = 75f, CurrentSide = 0f, GapAheadM = 34f, AheadSpeedMs = 65f, AheadSide = 0f,
+            PreferredSide = -1f, GapBehindM = 100f, BehindSpeedMs = 70f, CornerSide = 0f, BrakeInM = 300f,
+            InBrakingZone = false, InSBend = false, LeftFree = true, RightFree = true, LeftClear = true, RightClear = true,
+            LineMergeFree = true, DefensiveMovesOnStraight = 0, Aggression = 0.7f, Defending = 0.8f, Patience = 0.4f,
+        };
+        // Fast closing (10 m/s) at 34 m initiates overtake early, whereas non-closing at 34 m stays on line!
+        var slowCloseCtx = baseCtx;
+        slowCloseCtx.AheadSpeedMs = 76f;
+        Check(new ScriptedTacticalDriver().Decide(in slowCloseCtx) == 0f, "ScriptedTacticalDriver: non-closing car 34m behind stays on line");
+        Check(scripted.Decide(in baseCtx) == -1f && scripted.IsOvertaking, "ScriptedTacticalDriver: fast-closing car 34m behind pulls out early");
+
+        // Braking-zone lane lock: does not move laterally while braking with a rival near.
+        var brakeLockCtx = baseCtx;
+        brakeLockCtx.GapAheadM = 12f;
+        brakeLockCtx.InBrakingZone = true;
+        brakeLockCtx.CurrentSide = 0f;
+        Check(new ScriptedTacticalDriver().Decide(in brakeLockCtx) == 0f, "ScriptedTacticalDriver: locks lane in braking zone with rival near");
+
+        // FIA 1-move defense before braking zone: defends when DefensiveMovesOnStraight == 0, holds when == 1.
+        var defCtx = baseCtx;
+        defCtx.GapAheadM = 200f;
+        defCtx.GapBehindM = 12f;
+        defCtx.BehindSpeedMs = 79f;
+        defCtx.CornerSide = 1f;
+        defCtx.BrakeInM = 110f;
+        var defScripted = new ScriptedTacticalDriver();
+        Check(defScripted.Decide(in defCtx) == 1f && defScripted.IsDefending, "ScriptedTacticalDriver: covers inside before corner when threatened");
+        defCtx.DefensiveMovesOnStraight = 1;
+        Check(new ScriptedTacticalDriver().Decide(in defCtx) == 0f, "ScriptedTacticalDriver: respects FIA 1-move defensive cap");
+
+        // Safe merge-back: holds current off-line lane while LineMergeFree == false, merges when true.
+        var mergeCtx = baseCtx;
+        mergeCtx.GapAheadM = 200f;
+        mergeCtx.CurrentSide = 1f;
+        mergeCtx.LineMergeFree = false;
+        Check(new ScriptedTacticalDriver().Decide(in mergeCtx) == 1f, "ScriptedTacticalDriver: holds off-line lane when merge-back is blocked");
+        mergeCtx.LineMergeFree = true;
+        Check(new ScriptedTacticalDriver().Decide(in mergeCtx) == 0f, "ScriptedTacticalDriver: merges back to line cleanly once clear");
     }
 
     /// <summary>A steering-lock speed cap lowers that point of the AI's own speed profile, and the braking pass reaches it.</summary>
@@ -430,13 +592,35 @@ public static class SeamSelfCheck
         Check(straightPlan.Started && straightPlan.Maneuver == Maneuver.PassStraight && straightPlan.TargetSide != 0f,
               $"DRS straight-line check: car with DRS behind slower rival must pull out for PassStraight (got {straightPlan.Maneuver}, side={straightPlan.TargetSide}, reason={straightPlan.Reason})");
 
-        // FIA F1 Rule checks: Defending & Weaving on a Straight (max 1 defensive move) + Moving Under Braking.
+        // FIA F1 Rule checks: ISC Appendix L Ch. IV §2(b) Defending & Weaving on a Straight + Moving Under Braking.
         var weaveMon = new StraightWeavingMonitor();
         Check(!weaveMon.Step(0f, 0f, 75f, true), "FIA weaving: baseline on straight is legal");
-        Check(!weaveMon.Step(2.5f, 0f, 75f, true), "FIA weaving: 1st defensive move off line is legal");
-        Check(weaveMon.Step(0f, 0f, 75f, true), "FIA weaving: 2nd direction change (weaving back) on straight triggers infringement");
-        Check(!weaveMon.Step(-2.5f, 0f, 75f, true), "FIA weaving: flagged at most once per straight");
-        Check(!weaveMon.Step(0f, 0.02f, 45f, true), "FIA weaving: resets cleanly in corner");
+        Check(!weaveMon.Step(2.5f, 0f, 75f, true) && weaveMon.MovesOnCurrentStraight == 1, "FIA weaving: 1st defensive move off line is legal");
+        Check(!weaveMon.Step(0f, 0f, 75f, true), "FIA §2(b) weaving: 1 defensive move + legal return to racing line is legal");
+        Check(weaveMon.Step(2.5f, 0f, 75f, true), "FIA §2(b) weaving: 3rd direction swing on same straight triggers infringement");
+        Check(!weaveMon.Step(0f, 0f, 75f, true), "FIA weaving: flagged at most once per straight");
+        Check(!weaveMon.Step(0f, 0.02f, 45f, true) && weaveMon.MovesOnCurrentStraight == 0, "FIA weaving: resets cleanly in corner");
+
+        // Opposite-side defensive crossing on a straight is illegal (0 -> +2.5 -> -2.0 and +2.5 -> -2.0).
+        var crossMon = new StraightWeavingMonitor();
+        Check(!crossMon.Step(0f, 0f, 80f, true) && !crossMon.Step(2.5f, 0f, 80f, true), "FIA crossing: initial move to one side is legal");
+        Check(crossMon.Step(-2.0f, 0f, 80f, true), "FIA §2(b) crossing: crossing from +side to -side defensively triggers infringement");
+        var directCrossMon = new StraightWeavingMonitor();
+        Check(!directCrossMon.Step(2.5f, 0f, 80f, true) && directCrossMon.Step(-2.0f, 0f, 80f, true), "FIA §2(b) crossing: direct track-crossing from +2.5 to -2.0 triggers infringement");
+
+        // Smooth gradual 1 defensive move + return to racing line (peak tracking) stays legal.
+        var smoothWeaveMon = new StraightWeavingMonitor();
+        bool smoothFlagged = false;
+        foreach (float lat in new[] { 0f, 0.8f, 1.6f, 2.4f, 3.0f, 2.2f, 1.4f, 0.6f, 0f })
+            smoothFlagged |= smoothWeaveMon.Step(lat, 0f, 80f, true);
+        Check(!smoothFlagged, "FIA §2(b) weaving: smooth gradual 1 defensive move + return to line is legal");
+
+        // Attacking car pulling out/merging back around a close car ahead is NEVER flagged for defensive weaving.
+        var atkWeaveMon = new StraightWeavingMonitor();
+        bool atkFlagged = false;
+        foreach (float lat in new[] { 0f, 2.5f, 0f, 2.5f, -2.5f, 0f })
+            atkFlagged |= atkWeaveMon.Step(lat, 0f, 82f, true, isAttackingAhead: true);
+        Check(!atkFlagged, "FIA §2(b) weaving: attacking car pulling out/returning is NEVER flagged");
 
         var brakeMon = new MovingUnderBrakingMonitor();
         Check(!brakeMon.Step(0f, 0.7f, 65f, true), "FIA braking move: starting braking on line is legal");
@@ -458,6 +642,173 @@ public static class SeamSelfCheck
         }, dyn, templateModel);
         Check(!secondMoveFc.Feasible && secondMoveFc.RejectReason.Contains("one defensive move"),
               $"FIA one-move rule: 2nd defensive move on same straight must be rejected (got feasible={secondMoveFc.Feasible}, reason={secondMoveFc.RejectReason})");
+
+        // Widened DefendInside window: fast car approaching a corner at BrakeInM = 140 m (v = 85 m/s, well before braking zone)
+        // must evaluate and commit DefendInside against a closing LateBraker!
+        var earlyStyleEst = new PlayerStyleEstimator();
+        earlyStyleEst.SeedHistory("EarlyLateBraker", false, new[]
+        {
+            OpponentResponse.LateBrake, OpponentResponse.LateBrake, OpponentResponse.LateBrake,
+            OpponentResponse.LateBrake, OpponentResponse.LateBrake, OpponentResponse.LateBrake,
+        });
+        DuelSnapshot earlyDefSnap = new DuelSnapshot
+        {
+            TimestampS = 50f, SelfId = "AI_Lead", OpponentId = "EarlyLateBraker", OpponentIsAhead = false,
+            Lap = 2, SplineM = 100f, LoopM = 2500f, TrackHalfWidthM = 9f, Curvature = 0.001f,
+            SelfSpeedMs = 85f, SelfLateralM = 0f, SelfSide = 0f, SelfBrakeDecelMs2 = 28f, SelfDragScale = 1f,
+            HasOpponent = true, GapM = -10f, OpponentSpeedMs = 88f, OpponentLateralM = 0f, OpponentSide = 0f,
+            ClosingSpeedMs = 3f, HasOverlap = false,
+            LeftFree = true, LineFree = true, RightFree = true, LeftClear = true, LineClear = true, RightClear = true,
+            LineMergeFree = true, CornerSide = 1f, BrakeInM = 140f, CornerExitM = 365f,
+        };
+        var earlyDefDyn = new ActionConditionedWorldModel.RolloutDynamics
+        {
+            SelfPlanSpeed = (side, late, d) =>
+            {
+                float distToApex = Mathf.Abs(d - 290f);
+                float baseApex = side > 0f ? 23.0f : side < 0f ? 23.8f : 25.5f;
+                float cornerV = distToApex < 50f ? baseApex + (distToApex / 50f) * 30f : 86f;
+                return late && d < 295f ? cornerV * 1.13f : cornerV;
+            },
+            OpponentPlanSpeed = (side, late, d) =>
+            {
+                float distToApex = Mathf.Abs(d - 290f);
+                float baseApex = side > 0f ? 23.2f : side < 0f ? 24.0f : 25.6f;
+                float cornerV = distToApex < 50f ? baseApex + (distToApex / 50f) * 30f : 88f;
+                return late && d < 295f ? cornerV * 1.13f : cornerV;
+            },
+            AccelAt = (v, drag) => Mathf.Max(2f, 11f - 0.08f * v),
+            LaneStretch = (side, d) => (d >= 270f && d <= 310f) ? (side > 0f ? 0.93f : side < 0f ? 1.07f : 1.00f) : 1.00f,
+            RacingLineOffset = d => 0f,
+        };
+        var earlyDefDriver = new ActionConditionedTacticalDriver(new OpponentIdentity("EarlyDef", 0f, 0.7f, Color.white, 0.7f, 0.85f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        ManeuverPlan earlyDefPlan = earlyDefDriver.Decide(earlyDefSnap, earlyStyleEst.Estimate("EarlyLateBraker", false), earlyDefDyn);
+        Check(earlyDefPlan.Started && earlyDefPlan.Maneuver == Maneuver.DefendInside && earlyDefPlan.TargetSide == 1f,
+              $"Widened DefendInside window: chaser at BrakeInM=140m (85m/s) must trigger DefendInside (got {earlyDefPlan.Maneuver}, reason={earlyDefPlan.Reason})");
+
+        // Pass completion & alongside horizon extension on PassStraight:
+        // Do NOT end early at _committedHorizonM while overlapped or closing within 10 m; complete cleanly only once clearly ahead!
+        var passDriver = new ActionConditionedTacticalDriver(new OpponentIdentity("Max", 0.08f, 0.9f, Color.blue, 0.95f, 0.9f, 0.35f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        ManeuverPlan pStart = passDriver.Decide(straightSnap, neutral, straightDyn);
+        Check(pStart.Started && pStart.Maneuver == Maneuver.PassStraight, "Pass completion check: PassStraight commits cleanly");
+        float commitSide = pStart.TargetSide;
+        float commitHorizon = pStart.HorizonM;
+
+        // Past horizon while still closing within 10 m -> MUST extend commitment!
+        DuelSnapshot closingPastH = straightSnap;
+        closingPastH.TimestampS = 41.5f;
+        closingPastH.SplineM = commitHorizon + 12f;
+        closingPastH.SelfSide = commitSide;
+        closingPastH.GapM = 6f;
+        closingPastH.ClosingSpeedMs = 3f;
+        closingPastH.HasOverlap = false;
+        closingPastH.BrakeInM = 80f;
+        closingPastH.CornerExitM = commitHorizon + 120f;
+        ManeuverPlan pClosing = passDriver.Decide(closingPastH, neutral, straightDyn);
+        Check(!pClosing.Ended && pClosing.Maneuver == Maneuver.PassStraight,
+              $"Pass completion: active PassStraight closing within 10m past horizon must extend (got {pClosing.Maneuver}, ended={pClosing.Ended}, reason={pClosing.Reason})");
+
+        // Past horizon while actively alongside (HasOverlap = true, even with nose slightly ahead) -> hold parallel lane!
+        DuelSnapshot overlapPastH = closingPastH;
+        overlapPastH.TimestampS = 42.5f;
+        overlapPastH.SplineM = commitHorizon + 140f;
+        overlapPastH.OpponentIsAhead = false;
+        overlapPastH.GapM = -2f;
+        overlapPastH.HasOverlap = true;
+        ManeuverPlan pOverlap = passDriver.Decide(overlapPastH, neutral, straightDyn);
+        Check(!pOverlap.Ended && pOverlap.Maneuver == Maneuver.PassStraight && Mathf.Approximately(pOverlap.TargetSide, commitSide),
+              $"Pass completion: nose-ahead while overlapped must hold parallel lane without chopping (got {pOverlap.Maneuver}, ended={pOverlap.Ended}, side={pOverlap.TargetSide})");
+
+        // Cleanly clear ahead (!OpponentIsAhead && !HasOverlap) -> completes as "pass completed"!
+        DuelSnapshot clearAhead = overlapPastH;
+        clearAhead.TimestampS = 43.2f;
+        clearAhead.SplineM = commitHorizon + 180f;
+        clearAhead.GapM = -7f;
+        clearAhead.HasOverlap = false;
+        clearAhead.LineMergeFree = true;
+        ManeuverPlan pDone = passDriver.Decide(clearAhead, neutral, straightDyn);
+        Check(pDone.Ended && pDone.Reason == "pass completed" && pDone.TargetSide == 0f,
+              $"Pass completion: clear ahead without overlap completes cleanly (ended={pDone.Ended}, reason={pDone.Reason}, side={pDone.TargetSide})");
+
+        // Zero-GC pooled PredictInto matches Predict identically.
+        var dstForecast = new CandidateForecast();
+        var branchPool = new ResponseBranchForecast[OpponentStyleEstimate.ResponseCount];
+        for (int b = 0; b < branchPool.Length; b++) branchPool[b] = new ResponseBranchForecast();
+        CandidateForecast fDefPooled = ActionConditionedWorldModel.PredictInto(HairpinDefendSnap("rival"), neutral, defCand, dyn, templateModel, dstForecast, branchPool);
+        Check(ReferenceEquals(fDefPooled, dstForecast) && Mathf.Abs(fDefPooled.ExpectedMarginS - fDef.ExpectedMarginS) < 1e-5f
+              && Mathf.Abs(fDefPooled.ExpectedRisk - fDef.ExpectedRisk) < 1e-5f && fDefPooled.Branches.Count == fDef.Branches.Count,
+              "ActionConditionedWorldModel.PredictInto matches Predict using pooled buffers");
+
+        // Slingshot tow discipline, corner-inside PassStraight setup, defense threat gating, futile AttackOutside suppression & abort cooldown.
+        var towDriver = new ActionConditionedTacticalDriver(new OpponentIdentity("Max", 0.08f, 0.9f, Color.blue, 0.95f, 0.9f, 0.35f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        DuelSnapshot farTowSnap = straightSnap;
+        farTowSnap.SelfSpeedMs = 85f;
+        farTowSnap.OpponentSpeedMs = 82f;
+        farTowSnap.ClosingSpeedMs = 3f;
+        farTowSnap.GapM = 34f;
+        farTowSnap.BrakeInM = 280f;
+        farTowSnap.LineClear = true;
+        ManeuverPlan farTowPlan = towDriver.Decide(farTowSnap, neutral, straightDyn);
+        Check(!farTowPlan.Started && farTowPlan.Maneuver == Maneuver.FollowTow && farTowPlan.TargetSide == 0f,
+              $"Slingshot tow discipline: far back on straight (34m, +3m/s) stays in FollowTow (got {farTowPlan.Maneuver}, started={farTowPlan.Started})");
+
+        DuelSnapshot closePullOutSnap = farTowSnap;
+        closePullOutSnap.GapM = 20f;
+        closePullOutSnap.BrakeInM = 220f;
+        closePullOutSnap.CornerSide = 1f;
+        ManeuverPlan closePullPlan = towDriver.Decide(closePullOutSnap, neutral, straightDyn);
+        Check(closePullPlan.Started && closePullPlan.Maneuver == Maneuver.PassStraight && closePullPlan.TargetSide == 1f,
+              $"Slingshot pull-out: inside trigger range (20m) commits PassStraight preferring CornerSide +1 (got {closePullPlan.Maneuver}, side={closePullPlan.TargetSide})");
+
+        // Post-abort cooldown: if PassStraight aborts (lane closed), immediate next 0.1s tick suppresses re-attack oscillation.
+        DuelSnapshot closedSnap = closePullOutSnap;
+        closedSnap.TimestampS = closePullOutSnap.TimestampS + 0.2f;
+        closedSnap.RightClear = false;
+        ManeuverPlan backOutPlan = towDriver.Decide(closedSnap, neutral, straightDyn);
+        Check(backOutPlan.Maneuver == Maneuver.BackOut, "PassStraight aborts cleanly when lane closes");
+        DuelSnapshot nextTickSnap = closePullOutSnap;
+        nextTickSnap.TimestampS = closedSnap.TimestampS + 0.1f;
+        ManeuverPlan cooldownPlan = towDriver.Decide(nextTickSnap, neutral, straightDyn);
+        Check(!cooldownPlan.Started, $"Post-abort cooldown suppresses immediate re-attack oscillation (got {cooldownPlan.Maneuver}, started={cooldownPlan.Started})");
+
+        // Defense threat gating: distant slow chaser -> HoldLine; fast DRS chaser -> DefendInside.
+        DuelSnapshot distantSlowChaser = earlyDefSnap;
+        distantSlowChaser.GapM = -22f;
+        distantSlowChaser.OpponentSpeedMs = 83.5f;
+        distantSlowChaser.ClosingSpeedMs = -1.5f;
+        var calmDefDyn = earlyDefDyn;
+        calmDefDyn.OpponentDragScale = 1f;
+        ManeuverPlan noOverDefPlan = new ActionConditionedTacticalDriver(new OpponentIdentity("DefCalm", 0f, 0.7f, Color.white, 0.7f, 0.85f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel)
+            .Decide(distantSlowChaser, earlyStyleEst.Estimate("EarlyLateBraker", false), calmDefDyn);
+        Check(!noOverDefPlan.Started && noOverDefPlan.Maneuver == Maneuver.HoldLine,
+              $"Defense threat gating: distant slow chaser (-22m, -1.5m/s) does NOT trigger DefendInside (got {noOverDefPlan.Maneuver})");
+
+        DuelSnapshot drsChaser = earlyDefSnap;
+        drsChaser.GapM = -20f;
+        drsChaser.OpponentSpeedMs = 88.5f;
+        drsChaser.ClosingSpeedMs = 3.5f;
+        drsChaser.BrakeInM = 150f;
+        var drsDefDyn = earlyDefDyn;
+        drsDefDyn.OpponentDragScale = 0.50f;
+        ManeuverPlan drsDefPlan = new ActionConditionedTacticalDriver(new OpponentIdentity("DefDrs", 0f, 0.7f, Color.white, 0.7f, 0.85f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel)
+            .Decide(drsChaser, earlyStyleEst.Estimate("EarlyLateBraker", false), drsDefDyn);
+        Check(drsDefPlan.Started && drsDefPlan.Maneuver == Maneuver.DefendInside,
+              $"Defense threat gating: fast-closing DRS chaser (-20m, +3.5m/s, drag=0.50) triggers DefendInside (got {drsDefPlan.Maneuver})");
+
+        // Distant non-closing car approaching corner must NOT launch a futile AttackOutside.
+        DuelSnapshot futileOutSnap = HairpinDefendSnap("target");
+        futileOutSnap.OpponentIsAhead = true;
+        futileOutSnap.GapM = 24f;
+        futileOutSnap.SelfSpeedMs = 60f;
+        futileOutSnap.OpponentSpeedMs = 60f;
+        futileOutSnap.ClosingSpeedMs = 0f;
+        futileOutSnap.BrakeInM = 75f;
+        futileOutSnap.RightFree = false; // inside blocked, only outside (-1) free
+        futileOutSnap.RightClear = false;
+        ManeuverPlan futileOutPlan = new ActionConditionedTacticalDriver(new OpponentIdentity("Atk", 0f, 0.8f, Color.white, 0.8f, 0.7f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel)
+            .Decide(futileOutSnap, neutral, dyn);
+        Check(futileOutPlan.Maneuver != Maneuver.AttackOutside,
+              $"Corner attack gating: distant non-closing car (24m, 0m/s) does NOT launch futile AttackOutside (got {futileOutPlan.Maneuver})");
 
         // Phase 3 / First Demo Acceptance Check:
         // IDENTICAL hairpin starting gap, difficulty, and geometry produce DIFFERENT defensible decisions
@@ -581,12 +932,107 @@ public static class SeamSelfCheck
 
         var m02 = new CalibratedAIPaceModel(null);
         var fState = MPCChallengePlanner.BuildForecastState("MonzaScaled", 43.0f, est.Profile, CalibrationEvidenceResolver.Resolve("MonzaScaled", gate, est.Profile), false, false, 3, 1.0f);
-        AnalyticalTransitionModel.StepOutput stepOut = AnalyticalTransitionModel.Step(fState, 0.6f, null, m02);
+        var featScratch = new float[PlayerPaceEnsembleModel.FeatureCount];
+        var nextPaceScratch = new float[5];
+        var nextRealScratch = new float[5];
+        var nextPredScratch = new float[5];
+        AnalyticalTransitionModel.StepOutput stepOut = AnalyticalTransitionModel.Step(fState, 0.6f, null, m02, featScratch, nextPaceScratch, nextRealScratch, nextPredScratch);
         Check(Mathf.Approximately(stepOut.NextState.RealEvidenceCount, fState.RealEvidenceCount) && stepOut.NextState.RecentPredictedMask[0] == 1f && stepOut.NextState.RecentRealMask[0] == 0f,
               "M03 rollout marks predicted mask and never increments real evidence count");
+
+        // 5. Recency-weighted PlayerStyleEstimator: mid-race style reversal, stint decay, and immutable safety prior floor.
+        var recencyEst = new PlayerStyleEstimator();
+        for (int i = 0; i < 8; i++) recencyEst.RecordObservedEncounter("Shifter", false, OpponentResponse.LateBrake);
+        OpponentStyleEstimate beforeShift = recencyEst.Estimate("Shifter", false);
+        Check(beforeShift.PLateBrake > beforeShift.PSwitchback, "PlayerStyleEstimator learns initial LateBrake tendency");
+        for (int i = 0; i < 14; i++) recencyEst.RecordObservedEncounter("Shifter", false, OpponentResponse.Switchback);
+        OpponentStyleEstimate afterShift = recencyEst.Estimate("Shifter", false);
+        Check(afterShift.PSwitchback > afterShift.PLateBrake,
+              $"PlayerStyleEstimator recency weighting adapts to mid-race style reversal (Switch={afterShift.PSwitchback:F2} vs Late={afterShift.PLateBrake:F2})");
+        float suppBefore = recencyEst.GetEffectiveSupport("Shifter", false);
+        recencyEst.ApplyStintDecay(0.5f);
+        float suppAfter = recencyEst.GetEffectiveSupport("Shifter", false);
+        Check(suppAfter < suppBefore * 0.6f && suppAfter > 0f, "PlayerStyleEstimator.ApplyStintDecay decays evidence cleanly");
+        for (int i = 0; i < 40; i++) recencyEst.RecordObservedEncounter("PureHold", false, OpponentResponse.HoldLine);
+        OpponentStyleEstimate floorEst = recencyEst.Estimate("PureHold", false);
+        Check(floorEst.PDefendInside > 0.01f && floorEst.PLateBrake > 0.01f && floorEst.PSwitchback > 0.01f && floorEst.PYieldBackOut > 0.01f,
+              "PlayerStyleEstimator immutable safety prior floor prevents zeroed reaction probabilities");
+        recencyEst.Estimate("Shifter", false);
+        long styleMemBefore = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+        for (int i = 0; i < 200; i++) recencyEst.Estimate("Shifter", false);
+        long styleMemDelta = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - styleMemBefore;
+        Check(styleMemDelta <= 0, $"PlayerStyleEstimator.Estimate allocates 0 GC bytes (delta={styleMemDelta} B over 200 calls)");
+
+        // 6. CalibratedAIPaceModel exact piecewise-linear inverse + MPCChallengePlanner epistemic caution & fine optimization.
+        var synthAsset = new CalibratedPaceTableAsset
+        {
+            schema_version = 1,
+            driver_version = "test",
+            tables = new[]
+            {
+                new TrackPaceTable
+                {
+                    track_id = "MonzaScaled", driver_version = "test", traffic_mode = "clean_air",
+                    reference_lap_s = 43.0f, min_supported_difficulty = 0f, max_supported_difficulty = 1f,
+                    entries = new[]
+                    {
+                        new PaceTableEntry { difficulty = 0.0f, expected_lap_s = 48.0f, std_lap_s = 0.30f, sample_count = 10 },
+                        new PaceTableEntry { difficulty = 0.5f, expected_lap_s = 43.0f, std_lap_s = 0.25f, sample_count = 10 },
+                        new PaceTableEntry { difficulty = 1.0f, expected_lap_s = 40.0f, std_lap_s = 0.20f, sample_count = 10 },
+                    },
+                },
+            },
+        };
+        var calM02 = new CalibratedAIPaceModel(synthAsset);
+        float invD = calM02.DifficultyForTargetLapTime("MonzaScaled", 41.5f, false, 43.0f);
+        float rtLap = calM02.Predict("MonzaScaled", invD, false, 43.0f).ExpectedLapTimeS;
+        Check(Mathf.Abs(invD - 0.75f) < 1e-3f && Mathf.Abs(rtLap - 41.5f) < 1e-2f,
+              $"CalibratedAIPaceModel.DifficultyForTargetLapTime exact piecewise inverse (d={invD:F4}, lap={rtLap:F3}s)");
+
+        float cLow = MPCChallengePlanner.ComputeEpistemicCaution(0.005f, 0.8f);
+        float cMid = MPCChallengePlanner.ComputeEpistemicCaution(0.03f, 2.0f);
+        float cHi = MPCChallengePlanner.ComputeEpistemicCaution(0.06f, 3.5f);
+        Check(cLow >= 0f && cLow < cMid && cMid < cHi && Mathf.Approximately(cHi, 1f)
+              && Mathf.Approximately(MPCChallengePlanner.ComputeEpistemicCaution(float.NaN, 1f), 1f),
+              $"MPCChallengePlanner.ComputeEpistemicCaution is monotonic in [0,1] and guards NaN ({cLow:F2} < {cMid:F2} < {cHi:F2})");
+
+        ModelRegistry.EnsureLoaded();
+        if (ModelRegistry.PaceEnsemble != null && ModelRegistry.CalibratedAIPace != null && ModelRegistry.CalibratedAIPace.HasCalibratedTables)
+        {
+            var mpc = new MPCChallengePlanner(ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace);
+            var fastEst = new PlayerProfileEstimator();
+            var slowEst = new PlayerProfileEstimator();
+            for (int l = 1; l <= 4; l++)
+            {
+                fastEst.IngestLap(new LapSummary { ObservationId = "mf" + l, TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = l, RawLapTimeS = 41.2f, ReferenceLapTimeS = 43.0f, Quality = ObservationQuality.Clean });
+                slowEst.IngestLap(new LapSummary { ObservationId = "ms" + l, TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = l, RawLapTimeS = 46.2f, ReferenceLapTimeS = 43.0f, Quality = ObservationQuality.Clean });
+            }
+            var fastEv = new CalibrationEvidence { TrackId = "MonzaScaled", Source = EvidenceSourceKind.CurrentTrackCleanPractice, EstimatedPaceNorm = 41.2f / 43.0f, EffectiveSampleCount = 4f, Uncertainty = 0.05f };
+            var slowEv = new CalibrationEvidence { TrackId = "MonzaScaled", Source = EvidenceSourceKind.CurrentTrackCleanPractice, EstimatedPaceNorm = 46.2f / 43.0f, EffectiveSampleCount = 4f, Uncertainty = 0.05f };
+            ChallengeContext liveCtx = trainPolicy.Snapshot();
+
+            AdaptationProposal pFast = mpc.ProposeBetweenSession(fastEv, fastEst.Profile, liveCtx, 43.0f, PaceChallengeBand.Matched, 30f);
+            AdaptationProposal pSlow = mpc.ProposeBetweenSession(slowEv, slowEst.Profile, liveCtx, 43.0f, PaceChallengeBand.Matched, 30f);
+            Check(pFast.ProposedDifficulty > pSlow.ProposedDifficulty + 0.15f && float.IsFinite(mpc.LastObjectiveCost),
+                  $"MPCChallengePlanner between-session fine search separates fast ({pFast.ProposedDifficulty:F3}) vs slow ({pSlow.ProposedDifficulty:F3})");
+
+            AdaptationProposal liveStep = mpc.ProposeLiveStep(fastEv, fastEst.Profile, liveCtx, 43.0f, PaceChallengeBand.Matched, false, 0f, 35f);
+            Check(Mathf.Abs(liveStep.ProposedDifficulty - liveCtx.AcceptedDifficulty) <= liveCtx.MaxLiveStep + 1e-5f,
+                  $"MPCChallengePlanner live step strictly respects MaxLiveStep ({liveStep.ProposedDifficulty:F4} from {liveCtx.AcceptedDifficulty:F4})");
+
+            // Epistemic conservatism: higher epistemic caution gain never makes the step more aggressive.
+            var cautiousMpc = new MPCChallengePlanner(ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace)
+            {
+                EpistemicConservatismGain = 25f,
+                EpistemicStepCautionWeight = 80f,
+            };
+            AdaptationProposal cautiousStep = cautiousMpc.ProposeLiveStep(fastEv, fastEst.Profile, liveCtx, 43.0f, PaceChallengeBand.Matched, false, 0f, 35f);
+            Check(Mathf.Abs(cautiousStep.ProposedDifficulty - liveCtx.AcceptedDifficulty) <= Mathf.Abs(liveStep.ProposedDifficulty - liveCtx.AcceptedDifficulty) + 1e-5f,
+                  "MPCChallengePlanner epistemic conservatism reduces or holds step magnitude under uncertainty");
+        }
     }
 
-    /// <summary>Phase 4-5 T07 parity check: verifies loaded neural manifests (when present in StreamingAssets/AIModels) match Python/ONNX outputs.</summary>
+    /// <summary>Phase 4-5 T07 parity check, zero-GC ensemble verification, and smooth epistemic OOD blending.</summary>
     private static void CheckNeuralModelsAndParity()
     {
         ModelRegistry.Reload();
@@ -597,23 +1043,137 @@ public static class SeamSelfCheck
         neuralResp.Predict(badSnap, OpponentStyleEstimate.Neutral(), new ManeuverCandidate { Maneuver = Maneuver.HoldLine }, probs, out bool sup);
         Check(!sup && float.IsFinite(probs[0]), "NeuralTacticalResponseModel rejects NaN inputs and falls back safely");
 
+        // Smooth epistemic-uncertainty-aware OOD blending: ComputeOodBlendAlpha + mid-range blend vs >max_epistemic_js fallback.
+        Check(NeuralTacticalResponseModel.ComputeOodBlendAlpha(0.02f, 0.05f, 0.25f) == 0f
+              && Mathf.Abs(NeuralTacticalResponseModel.ComputeOodBlendAlpha(0.15f, 0.05f, 0.25f) - 0.5f) < 1e-5f
+              && NeuralTacticalResponseModel.ComputeOodBlendAlpha(0.30f, 0.05f, 0.25f) == 1f
+              && NeuralTacticalResponseModel.ComputeOodBlendAlpha(float.NaN, 0.05f, 0.25f) == 1f,
+              "NeuralTacticalResponseModel.ComputeOodBlendAlpha ramps linearly on [low, high] and guards NaN");
+
+        var synthSnap = new DuelSnapshot
+        {
+            HasOpponent = true, OpponentIsAhead = false, GapM = -10f, SelfSpeedMs = 60f, OpponentSpeedMs = 62f,
+            ClosingSpeedMs = 2f, CornerSide = 1f, BrakeInM = 70f, Curvature = 0.01f,
+        };
+        var synthStyle = OpponentStyleEstimate.Neutral("synth");
+        var synthCand = new ManeuverCandidate { Maneuver = Maneuver.DefendInside, TargetSide = 1f };
+        var tmplProbs = new float[OpponentStyleEstimate.ResponseCount];
+        new TemplateTacticalResponseModel().Predict(synthSnap, synthStyle, synthCand, tmplProbs, out _);
+
+        // Mid-range disagreement (bias=1.6 -> JS ~ 0.159 in (0.05, 0.25)) -> smooth convex blend with supported == true!
+        var midEns = new TacticalResponseEnsembleModel(BuildSyntheticTwoMemberManifest(1.6f, 0.05f, 0.25f));
+        var midModel = new NeuralTacticalResponseModel(midEns);
+        var midProbs = new float[OpponentStyleEstimate.ResponseCount];
+        var pureProbs = new float[OpponentStyleEstimate.ResponseCount];
+        var feat22 = new float[NeuralTacticalResponseModel.FeatureCount];
+        NeuralTacticalResponseModel.EncodeFeatures(synthSnap, synthStyle, synthCand, feat22);
+        Check(midEns.PredictIfSupported(feat22, pureProbs, out float midJs, out _) && midJs > 0.05f && midJs < 0.25f,
+              $"Synthetic 2-member mid-disagreement ensemble produces mid-range JS (got {midJs:F4})");
+        bool midOk = midModel.Predict(synthSnap, synthStyle, synthCand, midProbs, out bool midSup);
+        float midSum = 0f;
+        for (int i = 0; i < midProbs.Length; i++) midSum += midProbs[i];
+        Check(midOk && midSup && midModel.LastOodBlendAlpha > 0.1f && midModel.LastOodBlendAlpha < 0.9f
+              && Mathf.Abs(midSum - 1f) < 1e-4f
+              && Mathf.Abs(midProbs[0] - pureProbs[0]) > 1e-3f
+              && Mathf.Abs(midProbs[0] - tmplProbs[0]) > 1e-3f,
+              $"Smooth epistemic OOD blending blends neural toward template in mid-JS range (js={midModel.LastEpistemicJs:F3}, alpha={midModel.LastOodBlendAlpha:F2})");
+
+        // Extreme disagreement (bias=4.0 -> JS ~ 0.57 >> 0.25) -> full template fallback with supported == false!
+        var hiEns = new TacticalResponseEnsembleModel(BuildSyntheticTwoMemberManifest(4.0f, 0.05f, 0.25f));
+        var hiModel = new NeuralTacticalResponseModel(hiEns);
+        var hiProbs = new float[OpponentStyleEstimate.ResponseCount];
+        bool hiOk = hiModel.Predict(synthSnap, synthStyle, synthCand, hiProbs, out bool hiSup);
+        Check(!hiOk && !hiSup && Mathf.Approximately(hiModel.LastOodBlendAlpha, 1f) && Mathf.Abs(hiProbs[0] - tmplProbs[0]) < 1e-4f,
+              $"High epistemic JS (> max_epistemic_js) triggers full template fallback with supported=false (js={hiModel.LastEpistemicJs:F3})");
+
         string tacPath = System.IO.Path.Combine(ModelRegistry.ModelsDirectory, ModelRegistry.TacticalResponseFile);
         if (System.IO.File.Exists(tacPath))
         {
             ModelManifest m = ModelRegistry.LoadManifest(tacPath);
-            bool ok = ModelRegistry.VerifyParity(m, true, 1e-4f, out float err, out string summary);
-            Check(ok, $"T07 tactical response parity FAILED: {summary} (maxErr={err})");
+            Check(m.epistemic_js_blend_low > 0f && m.epistemic_js_blend_low < m.max_epistemic_js,
+                  $"Tactical manifest epistemic_js_blend_low ({m.epistemic_js_blend_low:F4}) must lie in (0, max_epistemic_js={m.max_epistemic_js:F4})");
+            bool ok = ModelRegistry.VerifyParity(m, true, 1e-5f, out float err, out string summary);
+            Check(ok, $"T07 tactical response parity (<1e-5) FAILED: {summary} (maxErr={err})");
             Debug.Log("[SeamSelfCheck] T07 parity OK: " + summary);
+
+            // Zero-GC hot-path verification for 5x ResSwiGLU tactical ensemble & NeuralTacticalResponseModel
+            TacticalResponseEnsembleModel tacEns = ModelRegistry.TacticalResponseEnsemble;
+            float[] sampleIn = m.parity_vectors[0].input;
+            tacEns.PredictIfSupported(sampleIn, probs, out _, out _);
+            neuralResp.Predict(synthSnap, synthStyle, synthCand, probs, out _);
+            long memBefore = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+            for (int i = 0; i < 200; i++)
+            {
+                tacEns.PredictIfSupported(sampleIn, probs, out _, out _);
+                neuralResp.Predict(synthSnap, synthStyle, synthCand, probs, out _);
+            }
+            long memDelta = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - memBefore;
+            Check(memDelta <= 0, $"5x Tactical ensemble + NeuralTacticalResponseModel hot path must allocate 0 GC bytes (delta={memDelta} B over 200 calls)");
         }
 
         string m01Path = System.IO.Path.Combine(ModelRegistry.ModelsDirectory, ModelRegistry.PaceEnsembleFile);
         if (System.IO.File.Exists(m01Path))
         {
             ModelManifest m = ModelRegistry.LoadManifest(m01Path);
-            bool ok = ModelRegistry.VerifyParity(m, false, 1e-4f, out float err, out string summary);
-            Check(ok, $"T07 M01 pace ensemble parity FAILED: {summary} (maxErr={err})");
+            bool ok = ModelRegistry.VerifyParity(m, false, 1e-5f, out float err, out string summary);
+            Check(ok, $"T07 M01 pace ensemble parity (<1e-5) FAILED: {summary} (maxErr={err})");
             Debug.Log("[SeamSelfCheck] T07 parity OK: " + summary);
+
+            // Zero-GC hot-path verification for 5x ResSwiGLU M01 pace ensemble
+            PlayerPaceEnsembleModel paceEns = ModelRegistry.PaceEnsemble;
+            float[] sampleIn = m.parity_vectors[0].input;
+            paceEns.Predict(sampleIn);
+            long memBefore = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+            for (int i = 0; i < 200; i++) paceEns.Predict(sampleIn);
+            long memDelta = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - memBefore;
+            Check(memDelta <= 0, $"5x M01 PaceEnsemble hot path must allocate 0 GC bytes (delta={memDelta} B over 200 calls)");
         }
+    }
+
+    private static ModelManifest BuildSyntheticTwoMemberManifest(float biasStrength, float lowJs, float maxJs)
+    {
+        const int inDim = NeuralTacticalResponseModel.FeatureCount;
+        const int outDim = OpponentStyleEstimate.ResponseCount;
+        var mean = new float[inDim];
+        var std = new float[inDim];
+        var min = new float[inDim];
+        var max = new float[inDim];
+        for (int i = 0; i < inDim; i++) { std[i] = 1f; min[i] = -10f; max[i] = 10f; }
+        var b0 = new float[outDim];
+        var b1 = new float[outDim];
+        b0[0] = biasStrength;
+        b1[1] = biasStrength;
+        return new ModelManifest
+        {
+            schema_version = 1,
+            arch_type = "mlp",
+            model_name = "synth_ood_test",
+            model_version = "test",
+            task = "tactical_response",
+            input_dim = inDim,
+            output_dim = outDim,
+            feature_mean = mean,
+            feature_std = std,
+            feature_min = min,
+            feature_max = max,
+            temperature = 1f,
+            epistemic_js_blend_low = lowJs,
+            max_epistemic_js = maxJs,
+            max_mahalanobis_z = 25f,
+            members = new[]
+            {
+                new MlpMemberSpec
+                {
+                    member_id = "m0",
+                    layers = new[] { new DenseLayerSpec { in_dim = inDim, out_dim = outDim, activation = "linear", weights = new float[inDim * outDim], bias = b0 } },
+                },
+                new MlpMemberSpec
+                {
+                    member_id = "m1",
+                    layers = new[] { new DenseLayerSpec { in_dim = inDim, out_dim = outDim, activation = "linear", weights = new float[inDim * outDim], bias = b1 } },
+                },
+            },
+        };
     }
 
     /// <summary>Verifies the 2026 F1 22-driver / 11-team roster: unique numbers, unique 3-letter codes, valid teams &amp; style traits.</summary>
