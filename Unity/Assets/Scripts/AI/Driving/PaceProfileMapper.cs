@@ -8,21 +8,32 @@ namespace F1Racing.AI.Driving
     public struct OpponentIdentity
     {
         public string driverName;
+        public string shortCode;                      // 3-letter FIA timing code (e.g. VER, NOR, LEC)
+        public int driverNumber;                      // official FIA permanent car number
+        public string teamName;                       // constructor name
         [Range(-0.2f, 0.2f)] public float skillOffset; // delta_i
         [Range(0f, 1f)] public float aggression;      // how early it commits to an overtake; lowers the risk weight
-        public Color livery;                          // paint colour (visual only)
-        // v1.2 D04 style (stable): weights of the lookahead planner's scores, never physics or difficulty.
+        public Color livery;                          // primary team paint colour (visual only)
+        public Color accentColor;                     // driver helmet / secondary accent (visual only)
+        // v1.2 D04 style (stable): weights of the lookahead/world-model planner's scores, never physics or difficulty.
         [Range(0f, 1f)] public float lateBraking;     // how much later than the plan it brakes when attacking (within the shared brake limit)
         [Range(0f, 1f)] public float defending;       // how readily it covers the inside against a car behind
         [Range(0f, 1f)] public float patience;        // predicted gain (s) it needs before it attacks
 
         public OpponentIdentity(string driverName, float skillOffset, float aggression, Color livery,
-                                float lateBraking = 0.5f, float defending = 0.5f, float patience = 0.5f)
+                                float lateBraking = 0.5f, float defending = 0.5f, float patience = 0.5f,
+                                string shortCode = "", int driverNumber = 0, string teamName = "", Color? accentColor = null)
         {
-            this.livery = livery;
             this.driverName = driverName;
+            this.shortCode = string.IsNullOrEmpty(shortCode)
+                ? (driverName != null && driverName.Length >= 3 ? driverName.Substring(0, 3).ToUpperInvariant() : (driverName ?? "DRV"))
+                : shortCode;
+            this.driverNumber = driverNumber;
+            this.teamName = teamName ?? "";
             this.skillOffset = skillOffset;
             this.aggression = aggression;
+            this.livery = livery;
+            this.accentColor = accentColor ?? livery;
             this.lateBraking = lateBraking;
             this.defending = defending;
             this.patience = patience;
@@ -47,8 +58,10 @@ namespace F1Racing.AI.Driving
         // gripUtilization 1.7: race 2 the player cornered ~1.4-2x faster than Hard AI; the tyres peak well above lateralGripG (1.6 g).
         // brakeDecel: race 23 sustained full brake measured 31-44 m/s^2 at 20-60 m/s (n=16, no clear rise with speed), so Fastest
         // plans 28 (~85%, the share race 1 found for braking while turning). Was 16. Slowest keeps the old 0.69 ratio. Re-measure.
-        public static readonly PaceSettings Slowest = new PaceSettings { gripUtilization = 0.8f, brakeDecel = 19f, throttleDemand = 0.9f };
-        public static readonly PaceSettings Fastest = new PaceSettings { gripUtilization = 1.7f, brakeDecel = 28f, throttleDemand = 1f };
+        // Calibrated from real Unity Monza PaceSweep: at 1.70, d=1.00 overshot corners and ratcheted CornerMemory slower
+        // lap-by-lap (40.72 -> 43.44s), making d=1.00 slower than d=0.75 (40.62s at grip=1.475). Peak clean Monza grip is 1.52.
+        public static readonly PaceSettings Slowest = new PaceSettings { gripUtilization = 0.80f, brakeDecel = 19f, throttleDemand = 0.90f };
+        public static readonly PaceSettings Fastest = new PaceSettings { gripUtilization = 1.52f, brakeDecel = 27.5f, throttleDemand = 1.00f };
 
         /// <summary>
         /// The first <paramref name="count"/> identities with offsets relative to the best of them (best = 0, the rest below).

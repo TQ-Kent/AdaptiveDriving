@@ -11,10 +11,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from ai_service import server  # noqa: E402
 from training.calibrate_m02 import calibrate_m02_tables, query_m02_table  # noqa: E402
-from training.dataset_builder import build_pace_dataset, build_tactical_dataset, group_train_val_split  # noqa: E402
-from training.release_gate import run_full_training_and_release_gate  # noqa: E402
+from training.dataset_builder import build_tactical_dataset, group_train_val_split  # noqa: E402
+from training.sota_tabular import forward_manifest_member_numpy  # noqa: E402
 from training.track_kinematics import CIRCUITS, rollout_duel_branch_outcome, template_response_probs  # noqa: E402
-from evaluation.evaluate_all import OnnxM01Ensemble, OnnxTacticalPredictor, evaluate_hairpin_style_demo  # noqa: E402
+from evaluation.evaluate_all import OnnxTacticalPredictor, evaluate_hairpin_style_demo  # noqa: E402
 
 
 class Phase2To6Tests(unittest.TestCase):
@@ -112,6 +112,50 @@ class Phase2To6Tests(unittest.TestCase):
         tr = json.loads(server.handle_line(json.dumps(treq).encode("utf-8")))
         self.assertTrue(tr["ok"] and len(tr["probabilities"]) == 5)
         self.assertAlmostEqual(sum(tr["probabilities"]), 1.0, places=4)
+        self.assertIn("epistemic_js", tr)
+
+    def test_v2_manifest_json_parity_matches_unity_runtime(self):
+        py_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        art_dir = os.path.join(py_root, "artifacts")
+        tac_path = os.path.join(art_dir, "tactical_response_manifest.json")
+        m01_path = os.path.join(art_dir, "m01_pace_ensemble_manifest.json")
+        if not (os.path.exists(tac_path) and os.path.exists(m01_path)):
+            self.skipTest("Run training.release_gate first to populate artifacts/")
+
+        with open(tac_path, encoding="utf-8") as f:
+            tac_m = json.load(f)
+        self.assertEqual(tac_m["schema_version"], 2)
+        self.assertEqual(tac_m["arch_type"], "res_swiglu")
+        self.assertGreaterEqual(len(tac_m["members"]), 5)
+        temp = float(tac_m["temperature"])
+        for vec in tac_m["parity_vectors"]:
+            inp = np.asarray(vec["input"], dtype=np.float32)
+            probs = []
+            for mem in tac_m["members"]:
+                logits = forward_manifest_member_numpy(tac_m, mem, inp)[0] / temp
+                logits -= np.max(logits)
+                p = np.exp(logits)
+                probs.append(p / p.sum())
+            ens_p = np.mean(probs, axis=0)
+            self.assertLess(float(np.max(np.abs(ens_p - np.asarray(vec["expected_output"])))), 1e-4)
+
+        with open(m01_path, encoding="utf-8") as f:
+            m01_m = json.load(f)
+        self.assertEqual(m01_m["schema_version"], 2)
+        self.assertEqual(m01_m["arch_type"], "res_swiglu")
+        self.assertGreaterEqual(len(m01_m["members"]), 5)
+        var_scale = float(m01_m.get("variance_scale", 1.0))
+        for vec in m01_m["parity_vectors"]:
+            inp = np.asarray(vec["input"], dtype=np.float32)
+            means, vars_ = [], []
+            for mem in m01_m["members"]:
+                out = forward_manifest_member_numpy(m01_m, mem, inp)[0]
+                means.append(float(out[0]))
+                vars_.append(float(np.exp(np.clip(out[1], -9.0, -1.0))))
+            ens_mean = float(np.clip(np.mean(means), 0.70, 1.60))
+            tot_std = float(np.sqrt(max(1e-6, (np.mean(vars_) + np.var(means)) * var_scale)))
+            self.assertLess(abs(ens_mean - vec["expected_output"][0]), 1e-4)
+            self.assertLess(abs(tot_std - vec["expected_output"][1]), 1e-4)
 
 
 if __name__ == "__main__":

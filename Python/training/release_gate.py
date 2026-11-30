@@ -19,24 +19,33 @@ from .train_m01_pace import train_and_export_m01_ensemble
 from .train_tactical_response import train_and_export_tactical_response
 
 
-def benchmark_onnx_latency_ms(onnx_path: str, input_dim: int, runs: int = 300) -> Dict[str, float]:
-    sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
-    in_name = sess.get_inputs()[0].name
+def benchmark_ensemble_onnx_latency_ms(onnx_paths: List[str], input_dim: int, runs: int = 200) -> Dict[str, float]:
+    """Benchmarks full end-to-end CPU latency across all ensemble member ONNX sessions."""
+    sessions = [ort.InferenceSession(p, providers=["CPUExecutionProvider"]) for p in onnx_paths]
+    in_names = [s.get_inputs()[0].name for s in sessions]
     x = np.zeros((1, input_dim), dtype=np.float32)
-    # Warm up
-    for _ in range(25):
-        sess.run(None, {in_name: x})
+    for _ in range(20):
+        for s, name in zip(sessions, in_names):
+            s.run(None, {name: x})
     times = []
     for _ in range(runs):
         t0 = time.perf_counter()
-        sess.run(None, {in_name: x})
+        for s, name in zip(sessions, in_names):
+            s.run(None, {name: x})
         times.append((time.perf_counter() - t0) * 1000.0)
     arr = np.asarray(times, dtype=np.float64)
     return {
+        "n_members": len(sessions),
         "p50_ms": round(float(np.percentile(arr, 50)), 4),
         "p95_ms": round(float(np.percentile(arr, 95)), 4),
         "p99_ms": round(float(np.percentile(arr, 99)), 4),
     }
+
+
+def _manifest_onnx_files(manifest_path: str) -> List[str]:
+    with open(manifest_path, encoding="utf-8") as f:
+        m = json.load(f)
+    return [mem["onnx_file"] for mem in m.get("members", [])]
 
 
 def run_full_training_and_release_gate(
@@ -49,22 +58,33 @@ def run_full_training_and_release_gate(
     os.makedirs(artifacts_dir, exist_ok=True)
     os.makedirs(unity_streaming_dir, exist_ok=True)
 
-    # Phase 4: Tactical response MLP
+    # Remove stale legacy single-MLP tactical ONNX file if present
+    legacy_tac = os.path.join(artifacts_dir, "tactical_response.onnx")
+    if os.path.exists(legacy_tac):
+        os.remove(legacy_tac)
+
+    # Phase 4: SOTA 5-member Tactical Response ResSwiGLU Ensemble
     tac_metrics = train_and_export_tactical_response(
         output_dir=artifacts_dir, unity_logs_dir=unity_logs_dir, seed=seed
     )
-    tac_latency = benchmark_onnx_latency_ms(tac_metrics["onnx_path"], input_dim=22)
+    tac_onnx_files = _manifest_onnx_files(tac_metrics["manifest_path"])
+    tac_latency = benchmark_ensemble_onnx_latency_ms(
+        [os.path.join(artifacts_dir, fn) for fn in tac_onnx_files], input_dim=22
+    )
 
     # Phase 5a: M02 monotonic calibration tables
     m02_metrics = calibrate_m02_tables(
         output_dir=artifacts_dir, unity_sweep_csv=unity_sweep_csv, seed=seed + 160
     )
 
-    # Phase 5b: M01 3-MLP ensemble + M03 rollout validation
+    # Phase 5b: SOTA 5-member M01 ResSwiGLU Pace Ensemble + M03 H=3 rollout validation
     m01_metrics = train_and_export_m01_ensemble(
         output_dir=artifacts_dir, m02_table_path=m02_metrics["table_path"], seed=seed + 59
     )
-    m01_latency = benchmark_onnx_latency_ms(os.path.join(artifacts_dir, "m01_member_0.onnx"), input_dim=16)
+    m01_onnx_files = _manifest_onnx_files(m01_metrics["manifest_path"])
+    m01_latency = benchmark_ensemble_onnx_latency_ms(
+        [os.path.join(artifacts_dir, fn) for fn in m01_onnx_files], input_dim=16
+    )
 
     # T06 Release Gate checks (strictly enforced before deploying to Unity!)
     gates: List[Dict] = [
@@ -76,17 +96,22 @@ def run_full_training_and_release_gate(
         {
             "gate": "tactical_calibration_ece_under_0_08",
             "passed": tac_metrics["neural_holdout"]["ece"] <= 0.08,
-            "detail": f"ece={tac_metrics['neural_holdout']['ece']}",
+            "detail": f"ece={tac_metrics['neural_holdout']['ece']} (template={tac_metrics['template_holdout']['ece']})",
         },
         {
-            "gate": "tactical_onnx_parity_under_1e-5",
-            "passed": tac_metrics["onnx_parity_max_diff"] < 1e-5,
-            "detail": f"max_diff={tac_metrics['onnx_parity_max_diff']:.2e}",
+            "gate": "tactical_ood_epistemic_js_rises",
+            "passed": tac_metrics["ood_mean_epistemic_js"] > tac_metrics["holdout_mean_epistemic_js"],
+            "detail": f"ood_js={tac_metrics['ood_mean_epistemic_js']} vs id_js={tac_metrics['holdout_mean_epistemic_js']}",
         },
         {
-            "gate": "tactical_cpu_p99_under_2ms",
+            "gate": "tactical_onnx_and_json_parity_under_1e-5",
+            "passed": max(tac_metrics["onnx_parity_max_diff"], tac_metrics["json_parity_max_diff"]) < 1e-5,
+            "detail": f"onnx={tac_metrics['onnx_parity_max_diff']:.2e}, json={tac_metrics['json_parity_max_diff']:.2e}",
+        },
+        {
+            "gate": "tactical_ensemble_cpu_p99_under_2ms",
             "passed": tac_latency["p99_ms"] < 2.0,
-            "detail": f"p99={tac_latency['p99_ms']}ms",
+            "detail": f"{tac_latency['n_members']}x_p99={tac_latency['p99_ms']}ms",
         },
         {
             "gate": "m02_monotonic_calibration",
@@ -105,8 +130,8 @@ def run_full_training_and_release_gate(
         },
         {
             "gate": "m01_uncertainty_coverage_sane",
-            "passed": 0.75 <= m01_metrics["holdout_1step"]["coverage_90"] <= 0.99,
-            "detail": f"coverage_90={m01_metrics['holdout_1step']['coverage_90']}",
+            "passed": 0.80 <= m01_metrics["holdout_1step"]["coverage_90"] <= 0.96,
+            "detail": f"coverage_90={m01_metrics['holdout_1step']['coverage_90']} (var_scale={m01_metrics['variance_scale']})",
         },
         {
             "gate": "m01_ood_disagreement_rises",
@@ -114,28 +139,31 @@ def run_full_training_and_release_gate(
             "detail": f"ood={m01_metrics['holdout_1step']['ood_mean_disagreement']} vs id={m01_metrics['holdout_1step']['mean_disagreement']}",
         },
         {
-            "gate": "m01_onnx_parity_under_1e-5",
-            "passed": m01_metrics["onnx_parity_max_diff"] < 1e-5,
-            "detail": f"max_diff={m01_metrics['onnx_parity_max_diff']:.2e}",
+            "gate": "m01_onnx_and_json_parity_under_1e-5",
+            "passed": max(m01_metrics["onnx_parity_max_diff"], m01_metrics["json_parity_max_diff"]) < 1e-5,
+            "detail": f"onnx={m01_metrics['onnx_parity_max_diff']:.2e}, json={m01_metrics['json_parity_max_diff']:.2e}",
         },
         {
-            "gate": "m01_cpu_p99_under_5ms",
-            "passed": m01_latency["p99_ms"] * 3.0 < 5.0,
-            "detail": f"3x_member_p99={m01_latency['p99_ms'] * 3.0:.3f}ms",
+            "gate": "m01_ensemble_cpu_p99_under_5ms",
+            "passed": m01_latency["p99_ms"] < 5.0,
+            "detail": f"{m01_latency['n_members']}x_p99={m01_latency['p99_ms']}ms",
         },
     ]
 
     all_passed = all(g["passed"] for g in gates)
     deployed_files = []
     if all_passed:
+        # Remove stale legacy tactical_response.onnx in Unity StreamingAssets if present
+        stale_unity_tac = os.path.join(unity_streaming_dir, "tactical_response.onnx")
+        if os.path.exists(stale_unity_tac):
+            os.remove(stale_unity_tac)
+
         files_to_deploy = [
             "tactical_response_manifest.json",
-            "tactical_response.onnx",
+            *tac_onnx_files,
             "m02_pace_table.json",
             "m01_pace_ensemble_manifest.json",
-            "m01_member_0.onnx",
-            "m01_member_1.onnx",
-            "m01_member_2.onnx",
+            *m01_onnx_files,
         ]
         for fname in files_to_deploy:
             src = os.path.join(artifacts_dir, fname)
@@ -147,9 +175,9 @@ def run_full_training_and_release_gate(
     report = {
         "release_approved": all_passed,
         "gates": gates,
-        "tactical_response": {**tac_metrics, "cpu_latency": tac_latency},
+        "tactical_response": {**tac_metrics, "cpu_latency_ensemble": tac_latency},
         "m02_calibration": m02_metrics,
-        "m01_pace_ensemble": {**m01_metrics, "cpu_latency_per_member": m01_latency},
+        "m01_pace_ensemble": {**m01_metrics, "cpu_latency_ensemble": m01_latency},
         "deployed_to_unity": deployed_files,
     }
     report_path = os.path.join(artifacts_dir, "release_gate_report.json")

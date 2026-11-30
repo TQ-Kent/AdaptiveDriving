@@ -72,7 +72,11 @@ namespace F1Racing.UI
             if ((AIOpponents || sweep) && second != null) // before the minimap so it sees the clones
             {
                 AIGrid grid = AIGrid.Create(track, player, second, RaceSettings.Opponents, RaceSettings.Difficulty, sweep);
-                if (!sweep) RacingLineView.Create(track, grid.Drivers[0]);
+                if (!sweep)
+                {
+                    RacingLineView.Create(track, grid.Drivers[0]);
+                    TacticalDebugView.Create();
+                }
                 if (player == null || !player.gameObject.activeSelf) FollowWithMainCamera(second);
             }
 

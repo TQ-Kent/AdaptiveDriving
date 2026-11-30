@@ -1,3 +1,4 @@
+using F1Racing.AI.Driving;
 using F1Racing.CameraSystem;
 using F1Racing.Vehicle;
 using UnityEngine;
@@ -72,7 +73,11 @@ namespace F1Racing.UI
         private void DrawCarTelemetry(Rect rect, F1CarController car, string subtitle)
         {
             GUI.Box(rect, "", _panelStyle);
-            GUI.Label(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, 20), $"{car.carName} - {subtitle}", _labelStyle);
+            var ai = car.GetComponent<AIDriver>();
+            string title = ai != null && ai.Identity.driverNumber > 0
+                ? $"#{ai.Identity.driverNumber} {ai.Identity.driverName} ({ai.Identity.teamName})"
+                : $"{car.carName} - {subtitle}";
+            GUI.Label(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, 20), title, _labelStyle);
             GUI.Label(new Rect(rect.x + 10, rect.y + 28, 130, 32), $"{Mathf.RoundToInt(car.CurrentSpeedKmh)} km/h", _bigSpeedStyle);
             GUI.Label(new Rect(rect.x + 145, rect.y + 34, 95, 24), $"G{car.CurrentGear} | {(int)car.CurrentRpm}", _labelStyle);
 

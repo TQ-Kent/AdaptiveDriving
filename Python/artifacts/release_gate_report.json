@@ -1,25 +1,30 @@
 {
-  "release_approved": true,
+  "release_approved": false,
   "gates": [
     {
       "gate": "tactical_neural_beats_or_matches_template_nll",
       "passed": true,
-      "detail": "neural_nll=1.4124 vs template_nll=1.4422"
+      "detail": "neural_nll=1.4136 vs template_nll=1.4422"
     },
     {
       "gate": "tactical_calibration_ece_under_0_08",
       "passed": true,
-      "detail": "ece=0.0672"
+      "detail": "ece=0.058 (template=0.0573)"
     },
     {
-      "gate": "tactical_onnx_parity_under_1e-5",
+      "gate": "tactical_ood_epistemic_js_rises",
       "passed": true,
-      "detail": "max_diff=4.77e-07"
+      "detail": "ood_js=0.0351 vs id_js=0.03035"
     },
     {
-      "gate": "tactical_cpu_p99_under_2ms",
+      "gate": "tactical_onnx_and_json_parity_under_1e-5",
       "passed": true,
-      "detail": "p99=0.0524ms"
+      "detail": "onnx=4.77e-07, json=1.79e-07"
+    },
+    {
+      "gate": "tactical_ensemble_cpu_p99_under_2ms",
+      "passed": false,
+      "detail": "5x_p99=6.4206ms"
     },
     {
       "gate": "m02_monotonic_calibration",
@@ -29,45 +34,49 @@
     {
       "gate": "m01_1step_beats_rolling_baseline",
       "passed": true,
-      "detail": "m01=0.0259 vs rolling=0.0339"
+      "detail": "m01=0.0254 vs rolling=0.0339"
     },
     {
       "gate": "m01_3step_beats_rolling_baseline",
       "passed": true,
-      "detail": "step3 m01=1.301s vs rolling=1.515s"
+      "detail": "step3 m01=1.279s vs rolling=1.515s"
     },
     {
       "gate": "m01_uncertainty_coverage_sane",
       "passed": true,
-      "detail": "coverage_90=0.7917"
+      "detail": "coverage_90=0.8625 (var_scale=1.4038)"
     },
     {
       "gate": "m01_ood_disagreement_rises",
       "passed": true,
-      "detail": "ood=0.0266 vs id=0.0044"
+      "detail": "ood=0.0157 vs id=0.0048"
     },
     {
-      "gate": "m01_onnx_parity_under_1e-5",
+      "gate": "m01_onnx_and_json_parity_under_1e-5",
       "passed": true,
-      "detail": "max_diff=9.54e-07"
+      "detail": "onnx=9.54e-07, json=2.38e-07"
     },
     {
-      "gate": "m01_cpu_p99_under_5ms",
-      "passed": true,
-      "detail": "3x_member_p99=0.464ms"
+      "gate": "m01_ensemble_cpu_p99_under_5ms",
+      "passed": false,
+      "detail": "5x_p99=6.4293ms"
     }
   ],
   "tactical_response": {
-    "n_train": 5363,
-    "n_val": 1430,
+    "n_train": 5574,
+    "n_val": 1491,
     "n_holdout": 3200,
-    "unity_rows_ingested": 393,
-    "temperature": 1.0568,
+    "n_members": 5,
+    "unity_rows_ingested": 665,
+    "temperature": 0.94752,
+    "max_epistemic_js": 0.3679,
+    "holdout_mean_epistemic_js": 0.03035,
+    "ood_mean_epistemic_js": 0.0351,
     "neural_holdout": {
-      "nll": 1.4124,
-      "brier": 0.708,
-      "ece": 0.0672,
-      "accuracy": 0.445
+      "nll": 1.4136,
+      "brier": 0.7051,
+      "ece": 0.058,
+      "accuracy": 0.4497
     },
     "template_holdout": {
       "nll": 1.4422,
@@ -76,12 +85,14 @@
       "accuracy": 0.4163
     },
     "onnx_parity_max_diff": 4.76837158203125e-07,
+    "json_parity_max_diff": 1.7881393432617188e-07,
     "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_manifest.json",
-    "onnx_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response.onnx",
-    "cpu_latency": {
-      "p50_ms": 0.0228,
-      "p95_ms": 0.0245,
-      "p99_ms": 0.0524
+    "onnx_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_0.onnx",
+    "cpu_latency_ensemble": {
+      "n_members": 5,
+      "p50_ms": 0.4512,
+      "p95_ms": 4.9996,
+      "p99_ms": 6.4206
     }
   },
   "m02_calibration": {
@@ -95,67 +106,63 @@
     "n_train": 1350,
     "n_val": 342,
     "n_holdout": 2088,
+    "n_members": 5,
+    "variance_scale": 1.4038,
     "holdout_1step": {
-      "m01_mae_norm": 0.0259,
+      "m01_mae_norm": 0.0254,
       "rolling_mae_norm": 0.0339,
-      "m01_rmse_norm": 0.0356,
-      "coverage_90": 0.7917,
-      "mean_disagreement": 0.0044,
-      "ood_mean_disagreement": 0.0266
+      "m01_rmse_norm": 0.0346,
+      "coverage_90": 0.8625,
+      "mean_disagreement": 0.0048,
+      "ood_mean_disagreement": 0.0157
     },
     "cold_start_breakdown": {
       "0_clean": {
         "n": 191,
-        "m01_mae_norm": 0.0631,
+        "m01_mae_norm": 0.0553,
         "rolling_mae_norm": 0.0553,
-        "mean_pred_std": 0.0604,
-        "coverage_90": 0.8115
+        "mean_pred_std": 0.0848,
+        "coverage_90": 0.9738
       },
       "1_to_3_clean": {
         "n": 816,
-        "m01_mae_norm": 0.0234,
+        "m01_mae_norm": 0.0237,
         "rolling_mae_norm": 0.0366,
-        "mean_pred_std": 0.0223,
-        "coverage_90": 0.7978
+        "mean_pred_std": 0.0271,
+        "coverage_90": 0.8529
       },
       "gt_3_clean": {
         "n": 1081,
-        "m01_mae_norm": 0.0211,
+        "m01_mae_norm": 0.0213,
         "rolling_mae_norm": 0.0281,
-        "mean_pred_std": 0.0196,
-        "coverage_90": 0.7835
+        "mean_pred_std": 0.0233,
+        "coverage_90": 0.8501
       }
     },
     "multistep_rollout_H3": {
       "n_holdout_sequences": 232,
       "m01_mae_s_by_step": [
-        0.974,
-        1.405,
-        1.301
+        0.976,
+        1.309,
+        1.279
       ],
       "rolling_baseline_mae_s_by_step": [
         1.372,
         1.563,
         1.515
       ],
-      "m01_3step_gap_mae_s": 3.123,
-      "interval_90_coverage": 0.8003
+      "m01_3step_gap_mae_s": 2.982,
+      "interval_90_coverage": 0.8448
     },
     "onnx_parity_max_diff": 9.5367431640625e-07,
+    "json_parity_max_diff": 2.384185791015625e-07,
     "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m01_pace_ensemble_manifest.json",
-    "cpu_latency_per_member": {
-      "p50_ms": 0.0232,
-      "p95_ms": 0.0271,
-      "p99_ms": 0.1545
+    "cpu_latency_ensemble": {
+      "n_members": 5,
+      "p50_ms": 0.564,
+      "p95_ms": 4.6518,
+      "p99_ms": 6.4293
     }
   },
-  "deployed_to_unity": [
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_manifest.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m02_pace_table.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_pace_ensemble_manifest.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_0.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_1.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_2.onnx"
-  ]
+  "deployed_to_unity": []
 }

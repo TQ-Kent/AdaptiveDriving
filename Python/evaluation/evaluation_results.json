@@ -48,15 +48,15 @@
           "chosen": "DefendInside",
           "candidates": {
             "HoldLine": {
-              "expected_margin_s": -0.154,
-              "expected_risk": 0.072,
-              "utility": -0.268,
+              "expected_margin_s": -0.095,
+              "expected_risk": 0.064,
+              "utility": -0.192,
               "top_predicted_response": "LateBrake"
             },
             "DefendInside": {
-              "expected_margin_s": 0.034,
-              "expected_risk": 0.002,
-              "utility": -0.091,
+              "expected_margin_s": 0.067,
+              "expected_risk": 0.001,
+              "utility": -0.046,
               "top_predicted_response": "Switchback"
             }
           }
@@ -65,15 +65,15 @@
           "chosen": "HoldLine",
           "candidates": {
             "HoldLine": {
-              "expected_margin_s": 0.166,
-              "expected_risk": 0.085,
-              "utility": 0.116,
+              "expected_margin_s": 0.218,
+              "expected_risk": 0.071,
+              "utility": 0.186,
               "top_predicted_response": "Switchback"
             },
             "DefendInside": {
-              "expected_margin_s": 0.019,
-              "expected_risk": 0.002,
-              "utility": -0.119,
+              "expected_margin_s": 0.039,
+              "expected_risk": 0.001,
+              "utility": -0.096,
               "top_predicted_response": "Switchback"
             }
           }
@@ -93,8 +93,8 @@
       "off_track_events": 13,
       "aborts": 0,
       "safety_overrides": 501,
-      "decision_latency_p50_ms": 0.001,
-      "decision_latency_p99_ms": 0.0018
+      "decision_latency_p50_ms": 0.0012,
+      "decision_latency_p99_ms": 0.0028
     },
     "NonInteractiveLookahead": {
       "total_duels": 1080,
@@ -107,8 +107,8 @@
       "off_track_events": 21,
       "aborts": 244,
       "safety_overrides": 482,
-      "decision_latency_p50_ms": 1.1944,
-      "decision_latency_p99_ms": 2.934
+      "decision_latency_p50_ms": 1.1474,
+      "decision_latency_p99_ms": 2.1973
     },
     "ActionConditionedTemplate": {
       "total_duels": 1080,
@@ -121,22 +121,22 @@
       "off_track_events": 20,
       "aborts": 197,
       "safety_overrides": 420,
-      "decision_latency_p50_ms": 2.7954,
-      "decision_latency_p99_ms": 5.3788
+      "decision_latency_p50_ms": 3.5522,
+      "decision_latency_p99_ms": 8.8336
     },
     "ActionConditionedNeural": {
       "total_duels": 1080,
-      "clean_passes": 189,
-      "clean_pass_rate": 0.3276,
-      "clean_defenses": 317,
-      "clean_defense_rate": 0.6302,
+      "clean_passes": 188,
+      "clean_pass_rate": 0.3258,
+      "clean_defenses": 300,
+      "clean_defense_rate": 0.5964,
       "contacts": 19,
       "contact_rate": 0.0176,
       "off_track_events": 21,
-      "aborts": 209,
-      "safety_overrides": 407,
-      "decision_latency_p50_ms": 2.9408,
-      "decision_latency_p99_ms": 5.7361
+      "aborts": 211,
+      "safety_overrides": 401,
+      "decision_latency_p50_ms": 5.4983,
+      "decision_latency_p99_ms": 12.044
     }
   },
   "challenge_adaptation_comparison": {
@@ -164,11 +164,11 @@
         "mean_personalization_bias_reduction_s": 0.0
       },
       "PredictiveMPC": {
-        "mean_pace_band_error_s": 1.73,
+        "mean_pace_band_error_s": 1.593,
         "cold_start_band_error_s": {
           "0_clean": 2.712,
-          "1_to_3_clean": 1.431,
-          "gt_3_clean": 1.127
+          "1_to_3_clean": 1.122,
+          "gt_3_clean": 1.019
         },
         "total_live_difficulty_changes": 0,
         "fairness_policy_violations": 0,
@@ -199,13 +199,13 @@
         "mean_personalization_bias_reduction_s": 0.0
       },
       "PredictiveMPC": {
-        "mean_pace_band_error_s": 1.609,
+        "mean_pace_band_error_s": 1.48,
         "cold_start_band_error_s": {
-          "0_clean": 2.506,
-          "1_to_3_clean": 1.34,
-          "gt_3_clean": 1.055
+          "0_clean": 2.485,
+          "1_to_3_clean": 1.062,
+          "gt_3_clean": 0.96
         },
-        "total_live_difficulty_changes": 524,
+        "total_live_difficulty_changes": 515,
         "fairness_policy_violations": 0,
         "mean_personalization_bias_reduction_s": 0.686
       }

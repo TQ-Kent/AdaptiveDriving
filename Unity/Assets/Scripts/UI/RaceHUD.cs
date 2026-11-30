@@ -1,4 +1,6 @@
+using F1Racing.AI.Driving;
 using F1Racing.CameraSystem;
+using F1Racing.Policy;
 using F1Racing.Race;
 using F1Racing.Vehicle;
 using UnityEngine;
@@ -66,13 +68,17 @@ namespace F1Racing.UI
 
         private void DrawMenu()
         {
-            float w = 460f, h = GameModeManager.AIOpponents ? 672f : 406f;
+            float w = 480f, h = GameModeManager.AIOpponents ? 720f : 406f;
             Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
             GUI.DrawTexture(r, _panel);
             float y = r.y + 18f, x = r.x + 30f, cw = w - 60f;
 
-            GUI.Label(new Rect(r.x, y, w, 44f), "ADAPTIVE F1", _title); y += 48f;
-            GUI.Label(new Rect(r.x, y, w, 22f), $"{RaceSettings.Laps}-lap race", _center); y += 36f;
+            GUI.Label(new Rect(r.x, y, w, 44f), "ADAPTIVE F1", _title); y += 46f;
+            int lapIdx = System.Array.IndexOf(RaceSettings.LapChoices, RaceSettings.Laps);
+            if (lapIdx < 0) lapIdx = 1;
+            int newLapIdx = GUI.Toolbar(new Rect(x + cw * 0.2f, y, cw * 0.6f, 26f), lapIdx, new[] { "3 Laps", "5 Laps", "8 Laps" }, _button);
+            if (newLapIdx != lapIdx) RaceSettings.Laps = RaceSettings.LapChoices[newLapIdx];
+            y += 38f;
             if (GameModeManager.TrackMeshStale)
                 GUI.Label(new Rect(r.x, r.y - 30f, w, 26f), "Track meshes are out of date: Tools > Track > Rebuild Monza Track", _center);
 
@@ -112,14 +118,33 @@ namespace F1Racing.UI
             y += 46f;
             if (GameModeManager.AIOpponents)
             {
-                // v1.2: compare the D04 variants at the same difficulty and physics. The grid is built with it, so reload.
-                if (GUI.Button(new Rect(x, y, cw, 32f), RaceSettings.LookaheadTactics ? "AI tactics: lookahead (plans attacks and defence)"
-                                                                                    : "AI tactics: scripted (baseline)", _button))
+                // v1.2: compare all D04 variants at the same difficulty and physics. The grid is built with it, so reload.
+                string tacticLabel = RaceSettings.TacticalMode switch
                 {
-                    RaceSettings.LookaheadTactics = !RaceSettings.LookaheadTactics;
+                    TacticalVariant.Scripted => "AI tactics: Scripted (rule baseline)",
+                    TacticalVariant.NonInteractiveLookahead => "AI tactics: Lookahead (non-interactive)",
+                    TacticalVariant.ActionConditionedTemplate => "AI tactics: World Model (template rules)",
+                    TacticalVariant.ActionConditionedNeural => "AI tactics: World Model (neural MLP)",
+                    _ => "AI tactics: " + RaceSettings.TacticalMode,
+                };
+                if (GUI.Button(new Rect(x, y, cw, 32f), tacticLabel, _button))
+                {
+                    RaceSettings.TacticalMode = (TacticalVariant)(((int)RaceSettings.TacticalMode + 1) % 4);
                     GameModeManager.ReloadScene();
                 }
-                y += 46f;
+                y += 42f;
+                if (GUI.Button(new Rect(x, y, half, 30f),
+                        RaceSettings.ChallengeMode == ChallengeMode.CompetitiveSeason ? "Mode: Competitive (locked)" : "Mode: Adaptive Training", _button))
+                {
+                    RaceSettings.ChallengeMode = RaceSettings.ChallengeMode == ChallengeMode.CompetitiveSeason
+                        ? ChallengeMode.AdaptiveTraining : ChallengeMode.CompetitiveSeason;
+                }
+                if (GUI.Button(new Rect(x + half + 10f, y, half, 30f),
+                        RaceSettings.ShowTacticalDebug ? "Tactical debug: on (T)" : "Tactical debug: off (T)", _button))
+                {
+                    RaceSettings.ShowTacticalDebug = !RaceSettings.ShowTacticalDebug;
+                }
+                y += 42f;
                 // The AI keeps the corner speed limits it learned on this track between races (TrackLearning).
                 bool learned = System.IO.File.Exists(F1Racing.AI.Driving.TrackLearning.FilePath);
                 string label = !learned ? "AI track learning: none saved yet"
@@ -135,7 +160,7 @@ namespace F1Racing.UI
                         GameModeManager.ReloadScene(); // the grid loaded the old caps
                     }
                 }
-                y += 58f; // gap so a click aimed at START RACE can't land here
+                y += 52f; // gap so a click aimed at START RACE can't land here
             }
             Color prev = GUI.backgroundColor;
             GUI.backgroundColor = new Color(0.3f, 1f, 0.45f);
@@ -198,7 +223,7 @@ namespace F1Racing.UI
                 GUI.color = CarLivery.ColorOf(e.Car);
                 GUI.DrawTexture(new Rect(r.x + 34f, y + 4f, 5f, rowH - 10f), _white);
                 GUI.color = prev;
-                GUI.Label(new Rect(r.x + 46f, y + 1f, 110f, rowH), e.Name, _text);
+                GUI.Label(new Rect(r.x + 44f, y + 1f, 108f, rowH), e.TowerLabel, _text);
                 GUI.Label(new Rect(r.x + 150f, y + 1f, 95f, rowH), _race.GapText(e) + (e.PenaltyS > 0f ? $" +{e.PenaltyS:F0}s" : ""), _text);
                 Rect row = new Rect(r.x + 2f, y, w - 4f, rowH - 2f);
                 if (e.Car == watched) Outline(row);
@@ -278,7 +303,7 @@ namespace F1Racing.UI
                 Rect r = new Rect(s.x - 60f, Screen.height - s.y - 12f, 120f, 22f);
                 GUI.DrawTexture(new Rect(r.x + 20f, r.y + 2f, 80f, 18f), _panel);
                 GUI.contentColor = CarLivery.ColorOf(e.Car);
-                GUI.Label(r, $"P{_race.PositionOf(e)} {e.Name}", _tag);
+                GUI.Label(r, $"P{_race.PositionOf(e)} {e.TowerLabel}", _tag);
             }
             GUI.contentColor = prev;
         }
@@ -295,18 +320,20 @@ namespace F1Racing.UI
         private void DrawResults()
         {
             var standings = _race.Standings;
-            float rowH = standings.Count > 12 ? 20f : 28f; const float w = 560f;
+            float rowH = standings.Count > 12 ? 20f : 28f; const float w = 720f;
             float h = 120f + rowH * standings.Count + 60f;
             Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
             GUI.DrawTexture(r, _panel);
             GUI.Label(new Rect(r.x, r.y + 12f, w, 44f), "RESULTS", _title);
 
             float y = r.y + 70f;
-            GUI.Label(new Rect(r.x + 24f, y, 60f, rowH), "Pos", _small);
-            GUI.Label(new Rect(r.x + 80f, y, 160f, rowH), "Driver", _small);
-            GUI.Label(new Rect(r.x + 250f, y, 150f, rowH), "Time / gap", _small);
-            GUI.Label(new Rect(r.x + 380f, y, 120f, rowH), "Best lap", _small);
-            GUI.Label(new Rect(r.x + 500f, y, 50f, rowH), "Pts", _small);
+            GUI.Label(new Rect(r.x + 20f, y, 42f, rowH), "Pos", _small);
+            GUI.Label(new Rect(r.x + 70f, y, 36f, rowH), "No.", _small);
+            GUI.Label(new Rect(r.x + 110f, y, 175f, rowH), "Driver", _small);
+            GUI.Label(new Rect(r.x + 288f, y, 130f, rowH), "Team", _small);
+            GUI.Label(new Rect(r.x + 422f, y, 118f, rowH), "Time / gap", _small);
+            GUI.Label(new Rect(r.x + 544f, y, 116f, rowH), "Best lap", _small);
+            GUI.Label(new Rect(r.x + 664f, y, 44f, rowH), "Pts", _small);
             y += rowH;
 
             Color prev = GUI.color;
@@ -314,17 +341,19 @@ namespace F1Racing.UI
             {
                 RaceEntry e = standings[i];
                 if (e == _race.Player) GUI.DrawTexture(new Rect(r.x + 12f, y, w - 24f, rowH - 2f), _rowHighlight);
-                GUI.Label(new Rect(r.x + 24f, y + 2f, 60f, rowH), $"P{i + 1}", _text);
+                GUI.Label(new Rect(r.x + 20f, y + 2f, 42f, rowH), $"P{i + 1}", _text);
                 GUI.color = CarLivery.ColorOf(e.Car);
-                GUI.DrawTexture(new Rect(r.x + 68f, y + 5f, 5f, rowH - 12f), _white);
+                GUI.DrawTexture(new Rect(r.x + 60f, y + 5f, 5f, rowH - 12f), _white);
                 GUI.color = prev;
-                GUI.Label(new Rect(r.x + 80f, y + 2f, 160f, rowH), e.Name + (e.Finished ? "" : "  (running)"), _text);
-                GUI.Label(new Rect(r.x + 250f, y + 2f, 150f, rowH), _race.ResultText(e) + (e.PenaltyS > 0f ? $" (+{e.PenaltyS:F0}s)" : ""), _text);
+                GUI.Label(new Rect(r.x + 70f, y + 2f, 36f, rowH), e.DriverNumber > 0 ? $"#{e.DriverNumber}" : "-", _small);
+                GUI.Label(new Rect(r.x + 110f, y + 2f, 175f, rowH), e.Name + (e.Finished ? "" : " (run)"), _text);
+                GUI.Label(new Rect(r.x + 288f, y + 2f, 130f, rowH), e.TeamName, _small);
+                GUI.Label(new Rect(r.x + 422f, y + 2f, 118f, rowH), _race.ResultText(e) + (e.PenaltyS > 0f ? $" (+{e.PenaltyS:F0}s)" : ""), _text);
                 if (e == _race.FastestLap) GUI.color = new Color(0.75f, 0.35f, 1f); // purple: fastest lap
                 else if (float.IsNaN(e.BestLap)) GUI.color = new Color(0.6f, 0.6f, 0.6f); // grey: only deleted laps
-                GUI.Label(new Rect(r.x + 380f, y + 2f, 120f, rowH), RaceManager.BestLapText(e), _text);
+                GUI.Label(new Rect(r.x + 544f, y + 2f, 116f, rowH), RaceManager.BestLapText(e), _text);
                 GUI.color = prev;
-                GUI.Label(new Rect(r.x + 500f, y + 2f, 50f, rowH), e.Finished ? RaceRules.PointsFor(i + 1).ToString() : "-", _text);
+                GUI.Label(new Rect(r.x + 664f, y + 2f, 44f, rowH), e.Finished ? RaceRules.PointsFor(i + 1).ToString() : "-", _text);
                 y += rowH;
             }
 

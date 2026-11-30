@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using F1Racing.AI.Models;
 using F1Racing.Race;
 using F1Racing.Track;
 using F1Racing.Vehicle;
@@ -31,9 +32,9 @@ namespace F1Racing.AI.Driving
     [RequireComponent(typeof(F1CarController), typeof(TrackProgress))]
     public class AIDriver : MonoBehaviour
     {
-        private const float TacticsIntervalS = 0.1f, OvertakeOffsetM = 3.5f, LaneEdgeMarginM = 2f, HighSpeedClearancePerMs = 0.02f, OffsetSlewMs = 2f, BrakePreviewS = 0.3f;
+        private const float TacticsIntervalS = 0.1f, OvertakeOffsetM = 3.5f, LaneEdgeMarginM = 2f, HighSpeedClearancePerMs = 0.02f, OffsetSlewMs = 2.2f, ActiveManeuverSlewMs = 4.2f, BrakePreviewS = 0.3f;
         // LookBehindM 15: race 1 had a car move over into a lane a faster car was closing in from 7-8 m behind.
-        private const float LaneHalfWidthM = 2.5f, LookBehindM = 15f, LookAheadM = 40f, TelemetryIntervalS = 0.25f, StartLaneHoldS = 3f;
+        private const float LaneHalfWidthM = 2.5f, LookBehindM = 15f, LookAheadM = 55f, TelemetryIntervalS = 0.25f, StartLaneHoldS = 3f;
         private const float SlowCornerMs = 30f, MinCapSpeedMs = 8f;
         // Understeer (race 4: braking at full lock dumped speed to 7-19 m/s where the player carried 30-40 by lifting):
         // lift at any excess; brake lightly (max 0.3) only past a 0.15 dead band; learn after 0.5 s past the dead band.
@@ -46,7 +47,15 @@ namespace F1Racing.AI.Driving
         private const float UndersteerDeadBand = 0.15f, UndersteerBrakeGain = 1f, UndersteerMaxBrake = 0.3f, UndersteerLearnS = 0.5f;
         private const float LearnIntervalS = 0.5f, UndersteerTrim = 0.01f, CrashTrim = 0.04f, LapRecovery = 0.01f;
 
+        public const string DriverVersion = "v1.2-acwm";
+
         public OpponentIdentity Identity { get; private set; }
+        /// <summary>Active v1.2 D04 tactical mode selected at grid build.</summary>
+        public TacticalVariant TacticalMode { get; private set; }
+        /// <summary>Latest tactical plan produced by ActionConditionedTacticalDriver (for TacticalDebugView).</summary>
+        public ManeuverPlan LastTacticalPlan => _acPlanner != null ? _acPlanner.LastPlan : null;
+        /// <summary>D04b observed rival style estimator for this car.</summary>
+        public PlayerStyleEstimator StyleEstimator => _styleEstimator;
         /// <summary>Session difficulty 0..1 currently applied (before the identity offset).</summary>
         public float Difficulty { get; private set; }
         public PaceSettings Pace { get; private set; }
@@ -85,7 +94,12 @@ namespace F1Racing.AI.Driving
         private float _diveUntil, _diveSide;
         private bool _sBend, _mergeBlocked;
         private float _sideLockedUntil;
-        private const float MinSideDwellS = 1f; // provisional
+        private const float MinSideDwellS = 1.4f; // prevents lane-flickering weaving on straights
+        // FIA F1 rules tracking: 1 defensive move per straight & no lateral lane change under braking.
+        private int _defensiveMovesOnStraight;
+        private float _lastBrake;
+        private bool _hasCloseBrakingRival;
+        private bool _hasCloseChaser;
         // Race 31: lanes are 3.5 m apart but block within 2.5 m, so the car being attacked (mostly 0-2.5 m off the line) also
         // blocked the lane beside it: 741 of 1400 "no room" rejections had no other car near. For that car only, a lane is
         // blocked when its centre is within about a car width (provisional: ~2 m car + 0.2 m).
@@ -110,8 +124,16 @@ namespace F1Racing.AI.Driving
         private float _declinedExitM = float.MaxValue; // corner of the last logged declined attack (not NaN: NaN compares false)
         private bool _bypassDwell; // a back-out or a new committed maneuver changes lane at once, without the dwell
         private string _encounterWhat;
-        // v1.2 D04 variant: the lookahead planner, or null for the scripted baseline (menu: AI tactics).
+        // v1.2 D04 variant: non-interactive lookahead OR action-conditioned world model (template or neural MLP).
         private LookaheadTacticalDriver _planner;
+        private ActionConditionedTacticalDriver _acPlanner;
+        private readonly PlayerStyleEstimator _styleEstimator = new PlayerStyleEstimator();
+        private float _activePaceScale = 1f;
+        // Observed encounter tracking for D04b style updates & tactical_encounters.csv (AI-vs-AI & human-vs-AI training data)
+        private TacticalEncounterRecord _activeEncounter;
+        private bool _hasActiveEncounter;
+        private float _encOppStartSide, _encOppMidSide, _encOppStartSpeed;
+        private bool _encHadContact, _encHadOffTrack;
         private readonly RecoveryController _recovery = new RecoveryController();
         private readonly RaycastHit[] _hits = new RaycastHit[8];
         private float _offset, _targetSide, _nextTactics, _nextTelemetry;
@@ -122,7 +144,19 @@ namespace F1Racing.AI.Driving
         public void Init(OpponentIdentity identity, F1TrackGenerator track, IReadOnlyList<TrackProgress> field, float difficulty, RacingLine line)
         {
             Identity = identity;
-            _planner = RaceSettings.LookaheadTactics ? new LookaheadTacticalDriver(identity) : null;
+            TacticalMode = RaceSettings.TacticalMode;
+            _planner = TacticalMode == TacticalVariant.NonInteractiveLookahead ? new LookaheadTacticalDriver(identity) : null;
+            if (TacticalMode == TacticalVariant.ActionConditionedTemplate || TacticalMode == TacticalVariant.ActionConditionedNeural)
+            {
+                ITacticalResponseModel respModel = TacticalMode == TacticalVariant.ActionConditionedNeural
+                    ? (ITacticalResponseModel)new NeuralTacticalResponseModel(ModelRegistry.TacticalResponseEnsemble)
+                    : new TemplateTacticalResponseModel();
+                _acPlanner = new ActionConditionedTacticalDriver(identity, TacticalMode, respModel);
+            }
+            else
+            {
+                _acPlanner = null;
+            }
             _track = track;
             _field = field;
             _line = line;
@@ -206,7 +240,8 @@ namespace F1Racing.AI.Driving
         private SpeedProfile BuildProfile(PaceSettings pace)
         {
             EnsureLanes();
-            float vMax = _car.TopSpeedMs(true);
+            // Allow 8% headroom above solo DRS top speed so DRS + slipstream overspeed isn't artificially lifted off by PaceController.
+            float vMax = _car.TopSpeedMs(true) * 1.08f;
             // Corner speeds come from each lane's curvature (the racing line has a wider radius than the centre line), indexed by spline distance.
             // Same lateral grip model the car's steering limit uses (F1CarController.ApplySteering), scaled by utilization.
             float g = Physics.gravity.magnitude;
@@ -279,28 +314,45 @@ namespace F1Racing.AI.Driving
                 bool sBend = InFastSBend(here.Distance, speed);
                 if (sBend && !_sBend) _pendingEvent += "sbend ";
                 _sBend = sBend;
-                float side = _planner != null ? DecideLookahead(speed) : DecideSide(speed); // ghost too: lanes and dives are visible racecraft
-                // Race 18: in traffic lanes opened and closed every tick; 430 of 912 lane changes reversed within 1 s, weaving
-                // cars into each other at T1, Roggia and Lesmo. Keep a chosen lane at least MinSideDwellS (a dive still commits).
+                float side = _acPlanner != null ? DecideActionConditioned(speed)
+                           : _planner != null ? DecideLookahead(speed)
+                           : DecideSide(speed); // ghost too: lanes and dives are visible racecraft
+                // Race 18 + FIA F1 rules: keep a chosen lane at least MinSideDwellS (no straight-line weaving),
+                // and NEVER change lateral lane while actively braking with a close rival (FIA Moving Under Braking)!
                 bool dove = Time.time < _diveUntil && side == _diveSide && side != _targetSide;
                 bool backOut = _bypassDwell; // the v1.2 abort path must not wait for the dwell
                 _bypassDwell = false;
-                if (side != _targetSide && (dove || backOut || Time.time >= _sideLockedUntil))
+                bool movingUnderBraking = _lastBrake > 0.15f && speed > RaceRules.BrakingMoveMinSpeedMs && _hasCloseBrakingRival;
+                if (side != _targetSide && !movingUnderBraking && (dove || backOut || Time.time >= _sideLockedUntil))
                 {
-                    _pendingEvent += "side:" + side.ToString("F0") + " ";
-                    _targetSide = side;
-                    _sideLockedUntil = Time.time + MinSideDwellS;
+                    if (_hasCloseChaser && !_sBend && Mathf.Abs(here.SignedCurvature) < RaceRules.WeavingStraightCurv)
+                    {
+                        // FIA One-Move Rule: allow at most 1 defensive move per straight when a chaser is close behind!
+                        if (_defensiveMovesOnStraight >= 1 && !backOut && (_acPlanner == null || _acPlanner.Committed == Maneuver.HoldLine || _acPlanner.Committed == Maneuver.DefendInside))
+                            side = _targetSide;
+                        else
+                            _defensiveMovesOnStraight++;
+                    }
+                    if (side != _targetSide)
+                    {
+                        _pendingEvent += "side:" + side.ToString("F0") + " ";
+                        _targetSide = side;
+                        _sideLockedUntil = Time.time + MinSideDwellS;
+                    }
                 }
             }
             float maxOffset = trackHalf - LaneEdgeMarginM;
             bool diving = !_sBend && Time.time < _diveUntil && _targetSide == _diveSide;
-            // The lookahead plans each lane at its own corner speed, so it may keep the inside of a slow corner (to defend or attack).
-            float laneTarget = _sBend || (_planner == null && !diving && InsideOfSlowCorner(here.Distance, speed, _targetSide)) ? 0f : _targetSide * OvertakeOffsetM;
+            // The lookahead/world-model plans each lane at its own corner speed, so it may keep the inside of a slow corner (to defend or attack).
+            float laneTarget = _sBend || (_planner == null && _acPlanner == null && !diving && InsideOfSlowCorner(here.Distance, speed, _targetSide)) ? 0f : _targetSide * OvertakeOffsetM;
             if (BlueFlag) laneTarget = (_line.OffsetAt(here.Distance) > 0f ? -1f : 1f) * OvertakeOffsetM; // the side away from the line
             // Merging back onto the line beside a car slightly ahead on it: the car behind gives way (holds its lane, lifts).
             bool yielding = !Ghost && _mergeBlocked && Mathf.Abs(laneTarget) < Mathf.Abs(_offset) - 1f;
             if (yielding) laneTarget = _offset;
-            _offset = Mathf.Clamp(Mathf.MoveTowards(_offset, laneTarget, OffsetSlewMs * dt), -maxOffset, maxOffset);
+            // Faster lateral pull-out during a committed overtake/defense so cars clear the rival's bumper before D08 lifts throttle.
+            bool activeMove = diving || (_acPlanner != null && _acPlanner.Committed != Maneuver.HoldLine);
+            float slewRate = activeMove ? ActiveManeuverSlewMs : OffsetSlewMs;
+            _offset = Mathf.Clamp(Mathf.MoveTowards(_offset, laneTarget, slewRate * dt), -maxOffset, maxOffset);
 
             // Track limits guard (same white line as the player): only when the car is already off its own path toward the
             // edge, close to the line. Race 11: predicting from raw sideways speed fired whenever the line itself swept across
@@ -309,7 +361,7 @@ namespace F1Racing.AI.Driving
             float pathHere = Mathf.Clamp(_line.OffsetAt(here.Distance) + _offset, -maxOffset, maxOffset);
             bool atLimit = AtTrackLimit(lateral, pathHere, Vector3.Dot(_rb.linearVelocity, here.Right), speed, trackHalf);
 
-            // Race 26: a 0.35 s look-ahead in fast S-bends left the Ascari path error unchanged (~5 m) and saturated steering more; reverted.
+            // Pure-pursuit look-ahead: 0.5 s ahead keeps steering damped and weave-free at 70-100 m/s.
             float lookAhead = Mathf.Clamp(0.5f * speed, 8f, 45f);
             var aim = spline.GetSampleAtDistance(here.Distance + lookAhead);
             // Race 6: cars ran wide at ~80 m/s on fast bends. Keep 0.02 m extra per m/s from the edge (80 m/s -> 1.6 m more).
@@ -327,7 +379,8 @@ namespace F1Racing.AI.Driving
             SpeedProfile[] plans = diving ? _latePlans : _plans; // diving: brake later on the inside
             SpeedProfile inLane = plans[LaneOf(_offset)], toLane = plans[LaneOf(laneTarget)];
             float preview = here.Distance + speed * BrakePreviewS;
-            float target = Mathf.Min(Mathf.Min(inLane.TargetAt(here.Distance), inLane.TargetAt(preview)), toLane.TargetAt(preview));
+            float target = Mathf.Min(Mathf.Min(inLane.TargetAt(here.Distance), inLane.TargetAt(preview)), toLane.TargetAt(preview)) * _activePaceScale;
+            if (_hasActiveEncounter && Mathf.Abs(lateral) > trackHalf + 0.5f) _encHadOffTrack = true;
             PaceController.Command(speed, target, Pace, out float throttle, out float brake);
             // Understeer: the line needs more lock than the car has at this speed, so it is running wide toward the wall.
             // Lift and brake now (weight onto the front tyres), and remember the corner so next lap brakes before it.
@@ -377,13 +430,16 @@ namespace F1Racing.AI.Driving
                 Steer = steer,
                 Throttle = throttle,
                 Brake = brake,
-                Drs = !CoolDown && throttle >= Pace.throttleDemand && Mathf.Abs(steer) < 0.1f, // same DRS rule as the player's car
+                // Keep DRS open down the full straight even near vMax (PaceController eases throttle slightly within 2 m/s of target).
+                Drs = !CoolDown && _car.DrsAllowed && throttle >= 0.65f * Pace.throttleDemand && brake < 0.05f && Mathf.Abs(steer) < 0.2f,
             };
 
             // Safety runs last: it overrides tactics and pace.
             VehicleCommand final = DrivingSafetyFilter.Apply(cmd, speed, gapS, closing,
                 _progress.Laps == 0 ? DrivingSafetyFilter.MinHeadwayS : DrivingSafetyFilter.RacingHeadwayS); // race 17: wide on lap 1
             _car.Command = final;
+            _lastBrake = final.Brake;
+            if (Mathf.Abs(here.SignedCurvature) >= 0.008f) _defensiveMovesOnStraight = 0;
             if (_diveTarget != null && (final.Throttle < cmd.Throttle || final.Brake > cmd.Brake)) _diveOverrideS += dt;
 
             if (Log != null && Time.time >= _nextTelemetry)
@@ -456,8 +512,9 @@ namespace F1Racing.AI.Driving
         /// <summary>What one tactical tick sees of the cars around (shared by both D04 variants).</summary>
         private struct FieldScan
         {
-            public float BestGap, AheadSpeed, AheadLat, GapBehind, BehindSpeed;
+            public float BestGap, AheadSpeed, AheadLat, GapBehind, BehindSpeed, BehindLat;
             public TrackProgress Ahead, Behind;
+            public int NearbyCount;                       // total cars in duel window (multi-car traffic check)
             public bool LeftFree, LineFree, RightFree;    // to start using a lane: no car in it from 15 m behind to 40 m ahead
             public bool LeftClear, LineClear, RightClear; // to keep a lane: no car in it alongside or ahead (one following us is fine)
             public bool LineMergeFree;                    // to move back onto the line: no car on it from 15 m behind to 8 m ahead, nor a slower one we would reach within LiftContactS
@@ -487,34 +544,62 @@ namespace F1Racing.AI.Driving
             var f = new FieldScan { BestGap = float.MaxValue, AheadSpeed = speed, GapBehind = float.MaxValue, LeftFree = true, LineFree = true, RightFree = true,
                                     LeftClear = true, LineClear = true, RightClear = true, LineMergeFree = true };
             float maxOffset = _track.trackWidth * 0.5f - LaneEdgeMarginM;
+            float mySplineM = _progress.LapDistance + F1TrackGenerator.StartLineDistance;
+            float myLineM = _line.OffsetAt(mySplineM);
+            float myLeftAbs = Mathf.Clamp(myLineM - OvertakeOffsetM, -maxOffset, maxOffset);
+            float myRightAbs = Mathf.Clamp(myLineM + OvertakeOffsetM, -maxOffset, maxOffset);
+            // Don't start an overtake into a pinched wall-side lane (< 2.2 m beside the racing line); pick the open interior side instead!
+            if (Mathf.Abs(myLeftAbs - myLineM) < 2.2f) f.LeftFree = false;
+            if (Mathf.Abs(myRightAbs - myLineM) < 2.2f) f.RightFree = false;
+
             float lookBehind = Mathf.Max(LookBehindM, LookaheadTacticalDriver.DefendRangeM);
             _mergeBlocked = false;
+            _hasCloseChaser = false;
+            _hasCloseBrakingRival = false;
             foreach (TrackProgress other in _field)
             {
                 if (other == null || other == _progress || !other.isActiveAndEnabled) continue;
                 float gap = SignedGap(other);
-                if (gap < -lookBehind || gap > LookAheadM) continue;
+                if (gap < -RaceRules.WeavingThreatGapM || gap > LookAheadM) continue;
+                if (gap < -0.5f && -gap <= RaceRules.WeavingThreatGapM) _hasCloseChaser = true;
+                if (gap >= -RaceRules.BrakingMoveThreatGapM && gap <= 6f) _hasCloseBrakingRival = true;
+                if (gap < -lookBehind) continue;
+                // Count only tight immediate pack cars (not a 79 m train) so normal 3-car trains still run tactical overtaking.
+                if (gap >= -10f && gap <= 20f) f.NearbyCount++;
                 if (gap < 0f && -gap < f.GapBehind)
                 {
                     f.GapBehind = -gap;
                     f.Behind = other;
                     var brb = other.GetComponent<Rigidbody>();
                     f.BehindSpeed = brb != null ? brb.linearVelocity.magnitude : speed;
+                    var bs = spline.GetSampleAtDistance(other.LapDistance + F1TrackGenerator.StartLineDistance);
+                    f.BehindLat = Vector3.Dot(other.transform.position - bs.Position, bs.Right) - _line.OffsetAt(bs.Distance);
                 }
                 if (gap < -LookBehindM) continue; // only for the defence: too far back to block a lane
                 var s = spline.GetSampleAtDistance(other.LapDistance + F1TrackGenerator.StartLineDistance);
                 float lineM = _line.OffsetAt(s.Distance);
-                float lat = Vector3.Dot(other.transform.position - s.Position, s.Right) - lineM; // lanes sit either side of the line
-                // Race 16: with the line near the edge the lane is clamped onto the track, i.e. onto the car on the line. Check
-                // the lane where the car would really drive; 15 cars swept into the other grid column 3 s after the start.
-                float leftLane = Mathf.Clamp(lineM - OvertakeOffsetM, -maxOffset, maxOffset) - lineM;
-                float rightLane = Mathf.Clamp(lineM + OvertakeOffsetM, -maxOffset, maxOffset) - lineM;
+                float otherAbsLat = Vector3.Dot(other.transform.position - s.Position, s.Right);
+                float lat = otherAbsLat - lineM; // offset relative to the racing line
                 float half = other == target ? targetHalfWidthM : LaneHalfWidthM;
-                bool inLeft = Mathf.Abs(lat - leftLane) < half, inRight = Mathf.Abs(lat - rightLane) < half, onLine = Mathf.Abs(lat) < half;
-                bool alongsideOrAhead = gap > -CarLengthM;
-                if (inLeft) { f.LeftFree = false; if (alongsideOrAhead) f.LeftClear = false; }
-                if (inRight) { f.RightFree = false; if (alongsideOrAhead) f.RightClear = false; }
-                if (onLine) { f.LineFree = false; if (alongsideOrAhead) f.LineClear = false; }
+                // Free-to-start check uses a 32 m forward window so a car 45 m up the road never blocks passing a slow car right ahead!
+                bool inStartWindow = gap >= -12f && gap <= 32f;
+                bool inLeftStart = Mathf.Abs(otherAbsLat - myLeftAbs) < half;
+                bool inRightStart = Mathf.Abs(otherAbsLat - myRightAbs) < half;
+                bool onLine = Mathf.Abs(lat) < half;
+                // Keep-lane check (already committed): only block if another car physically occupies our actual target lane within 16 m.
+                bool alongsideOrAhead = gap > -CarLengthM && gap < 16f;
+                if (inStartWindow)
+                {
+                    if (inLeftStart) f.LeftFree = false;
+                    if (inRightStart) f.RightFree = false;
+                    if (onLine) f.LineFree = false;
+                }
+                if (alongsideOrAhead)
+                {
+                    if (Mathf.Abs(otherAbsLat - myLeftAbs) < 2.0f) f.LeftClear = false;
+                    if (Mathf.Abs(otherAbsLat - myRightAbs) < 2.0f) f.RightClear = false;
+                    if (Mathf.Abs(lat) < 2.0f) f.LineClear = false;
+                }
                 if (Mathf.Abs(lat) < LaneHalfWidthM)
                 {
                     // Race 32: Max merged back onto the line 12 m behind a car 12 m/s slower (contact in 1 s) and the forward
@@ -586,6 +671,204 @@ namespace F1Racing.AI.Driving
             }
             float current = Mathf.Abs(_offset) > OvertakeOffsetM * 0.5f ? Mathf.Sign(_offset) : 0f;
             return _tactics.Decide(Time.time, bestGap, leftFree, rightFree, preferred, current, Identity.aggression);
+        }
+
+        /// <summary>
+        /// D04 v1.2 Phase 2-4 action-conditioned world model driver:
+        /// D04a DuelContextBuilder -> D04b PlayerStyleEstimator -> D04c/d/e ActionConditionedTacticalDriver (template or neural MLP).
+        /// Also tracks mid-encounter rival motion so EndDive learns from observed reality and logs tactical_encounters.csv.
+        /// </summary>
+        private float DecideActionConditioned(float speed)
+        {
+            if (_progress.RaceProgress < RaceRules.SlipstreamOffAfterStartM) return LaneOf(_offset) - 1;
+            FieldScan f = ScanField(speed, TargetLaneHalfWidthM);
+            float length = _track.Spline.TotalLength;
+            float here = _progress.LapDistance + F1TrackGenerator.StartLineDistance;
+            var hereSample = _track.Spline.GetSampleAtDistance(here);
+            float range = Mathf.Max(DiveCornerAheadM, speed * 3f);
+            float cornerSide = NextCorner(here, range, out float brakeIn, out float exitM);
+            bool inCorner = false;
+            for (float ahead = 0f; ahead <= 20f && cornerSide == 0f; ahead += 5f)
+                if (Mathf.Abs(_track.Spline.GetSampleAtDistance(here + ahead).SignedCurvature) > 0.005f) inCorner = true;
+
+            // Sample observed opponent lateral position mid-encounter so D04b classifies what rival actually did.
+            if (_hasActiveEncounter && _diveTarget != null && _diveTarget.isActiveAndEnabled)
+            {
+                var os = _track.Spline.GetSampleAtDistance(_diveTarget.LapDistance + F1TrackGenerator.StartLineDistance);
+                float oLat = Vector3.Dot(_diveTarget.transform.position - os.Position, os.Right) - _line.OffsetAt(os.Distance);
+                float oSide = LaneOf(oLat) - 1;
+                if (!Mathf.Approximately(oSide, _encOppStartSide)) _encOppMidSide = oSide;
+            }
+
+            // D04a: Select primary relevant duel opponent (ahead in attack range, else behind in defence range).
+            bool pickAhead = f.Ahead != null && f.BestGap < Mathf.Max(ActionConditionedTacticalDriver.MinEngageM, speed * ActionConditionedTacticalDriver.EngageS);
+            bool pickBehind = !pickAhead && f.Behind != null && f.GapBehind <= ActionConditionedTacticalDriver.DefendRangeM;
+            TrackProgress opp = pickAhead ? f.Ahead : pickBehind ? f.Behind : null;
+            float oppGap = pickAhead ? f.BestGap : pickBehind ? -f.GapBehind : float.MaxValue;
+            float oppSpeed = pickAhead ? f.AheadSpeed : pickBehind ? f.BehindSpeed : speed;
+            float oppLatOffset = pickAhead ? f.AheadLat : pickBehind ? f.BehindLat : 0f;
+            float oppSide = LaneOf(oppLatOffset) - 1;
+            string oppId = opp != null ? NameOf(opp) : "";
+
+            float selfDrag = (_car.DrsAllowed ? 1f - _car.drsDragReduction : 1f) * (1f - _car.slipstreamDragCut * Mathf.Clamp01(_car.SlipstreamFactor));
+            float selfLat = Vector3.Dot(_rb.position - hereSample.Position, hereSample.Right);
+            float oppAbsLat = opp != null ? _line.OffsetAt(here + oppGap) + oppLatOffset : 0f;
+
+            var snap = new DuelSnapshot
+            {
+                TimestampS = Time.time,
+                SelfId = Identity.driverName,
+                OpponentId = oppId,
+                OpponentIsAhead = pickAhead,
+                Lap = _progress.Laps,
+                SplineM = Mathf.Repeat(here, length),
+                LoopM = length,
+                TrackHalfWidthM = _track.trackWidth * 0.5f,
+                Curvature = hereSample.SignedCurvature,
+                SelfSpeedMs = speed,
+                SelfLateralM = selfLat,
+                SelfSide = LaneOf(_offset) - 1,
+                SelfBrakeDecelMs2 = Pace.brakeDecel,
+                SelfDragScale = selfDrag,
+                HasOpponent = opp != null,
+                GapM = opp != null ? oppGap : 999f,
+                OpponentSpeedMs = oppSpeed,
+                OpponentLateralM = oppAbsLat,
+                OpponentSide = oppSide,
+                ClosingSpeedMs = pickAhead ? (speed - oppSpeed) : (oppSpeed - speed),
+                HasOverlap = opp != null && Mathf.Abs(oppGap) < CarLengthM,
+                LeftFree = f.LeftFree,
+                LineFree = f.LineFree,
+                RightFree = f.RightFree,
+                LeftClear = f.LeftClear,
+                LineClear = f.LineClear,
+                RightClear = f.RightClear,
+                LineMergeFree = f.LineMergeFree,
+                SBend = _sBend,
+                InCorner = inCorner,
+                Calm = _progress.RaceProgress < LapOneCalmM,
+                NearbyTrafficCount = Mathf.Max(0, f.NearbyCount - (opp != null ? 1 : 0)),
+                CornerSide = cornerSide,
+                BrakeInM = brakeIn,
+                CornerExitM = Mathf.Repeat(exitM, length),
+                InBrakingZone = _lastBrake > 0.15f || (cornerSide != 0f && brakeIn < Mathf.Max(25f, speed * 0.60f)),
+                DefensiveMovesOnStraight = _defensiveMovesOnStraight,
+                CurrentCommitment = _acPlanner.Committed,
+                CommitmentRemainingS = Mathf.Max(0f, _diveUntil - Time.time),
+            };
+
+            // D04b: Retrieve context-specific observed style estimate (neutral prior when new).
+            OpponentStyleEstimate style = _styleEstimator.Estimate(oppId, pickAhead);
+
+            // Bind track-relative rollout dynamics using shared vehicle physics & opponent's ACTUAL observed pace!
+            F1CarController oppCar = opp != null ? opp.GetComponent<F1CarController>() : null;
+            AIDriver oppAi = opp != null ? opp.GetComponent<AIDriver>() : null;
+            float oppDrag = oppCar != null
+                ? (oppCar.DrsAllowed ? 1f - oppCar.drsDragReduction : 1f) * (1f - oppCar.slipstreamDragCut * Mathf.Clamp01(oppCar.SlipstreamFactor))
+                : 1f;
+            float myPlanHere = _profile.TargetAt(here);
+            // If the car ahead is visibly slower than normal track pace (slowing/recovering/trapped in traffic), reflect that
+            // in OpponentPlanSpeed so the world model actively overtakes instead of sitting behind in a train!
+            float oppObservedScale = (pickAhead && oppSpeed < myPlanHere - 2f)
+                ? Mathf.Clamp(oppSpeed / Mathf.Max(15f, myPlanHere), 0.35f, 0.97f)
+                : 1f;
+            var dyn = new ActionConditionedWorldModel.RolloutDynamics
+            {
+                SelfPlanSpeed = (side, late, d) => (late ? _latePlans : _plans)[Mathf.Clamp(Mathf.RoundToInt(side) + 1, 0, 2)].TargetAt(d),
+                OpponentPlanSpeed = (side, late, d) =>
+                {
+                    int idx = Mathf.Clamp(Mathf.RoundToInt(side) + 1, 0, 2);
+                    float basePlan = oppAi != null ? oppAi.LanePlanAt(d) : (late ? _latePlans : _plans)[idx].TargetAt(d);
+                    return (basePlan > 1f ? basePlan : (late ? _latePlans : _plans)[idx].TargetAt(d)) * oppObservedScale;
+                },
+                AccelAt = (v, drag) => _car.FullThrottleAccelAt(v, drag) * Pace.throttleDemand,
+                OpponentDragScale = oppDrag,
+                LaneStretch = (side, d) =>
+                {
+                    int idx = Mathf.Clamp(Mathf.RoundToInt(side) + 1, 0, 2);
+                    float[] st = _laneStretch[idx];
+                    return st[(int)(Mathf.Repeat(d, length) / length * st.Length) % st.Length];
+                },
+                RacingLineOffset = d => _line.OffsetAt(d),
+            };
+
+            ManeuverPlan plan = _acPlanner.Decide(snap, style, dyn);
+            _activePaceScale = Mathf.Clamp(plan.PaceScale, 0.7f, 1f);
+
+            if (plan.Started && opp != null)
+            {
+                _bypassDwell = true;
+                StartEncounter(plan.Maneuver + (plan.TargetSide < 0f ? " left" : plan.TargetSide > 0f ? " right" : " line"),
+                               opp, snap.GapM, snap.ClosingSpeedMs, plan.Reason);
+                BeginStructuredEncounter(snap, style, plan);
+                _diveSide = plan.TargetSide;
+                _diveUntil = plan.LateBraking ? Time.time + ActionConditionedTacticalDriver.MaxCommitS : 0f;
+            }
+            else if (plan.Maneuver == Maneuver.BackOut)
+            {
+                if (_diveTarget != null) EndDive(plan.AbortReason ?? "back out");
+                _diveUntil = 0f;
+            }
+            else if (plan.Ended && _diveTarget != null)
+            {
+                EndDive(null);
+            }
+
+            return plan.TargetSide;
+        }
+
+        private void BeginStructuredEncounter(in DuelSnapshot snap, in OpponentStyleEstimate style, ManeuverPlan plan)
+        {
+            _hasActiveEncounter = true;
+            _encOppStartSide = snap.OpponentSide;
+            _encOppMidSide = snap.OpponentSide;
+            _encOppStartSpeed = snap.OpponentSpeedMs;
+            _encHadContact = false;
+            _encHadOffTrack = false;
+            _activeEncounter = new TacticalEncounterRecord
+            {
+                EncounterId = $"{Identity.driverName}#{_encounters}",
+                TimestampS = snap.TimestampS,
+                TrackId = "MonzaScaled",
+                DriverVersion = DriverVersion,
+                DriverId = Identity.driverName,
+                OpponentId = snap.OpponentId,
+                Variant = TacticalMode,
+                Lap = snap.Lap + 1,
+                SplineM = snap.SplineM,
+                GapM = snap.GapM,
+                SelfSpeedMs = snap.SelfSpeedMs,
+                OpponentSpeedMs = snap.OpponentSpeedMs,
+                ClosingSpeedMs = snap.ClosingSpeedMs,
+                SelfSide = snap.SelfSide,
+                OpponentSide = snap.OpponentSide,
+                CornerSide = snap.CornerSide,
+                BrakeInM = snap.BrakeInM,
+                Curvature = snap.Curvature,
+                TrafficCount = snap.NearbyTrafficCount,
+                OpponentIsAhead = snap.OpponentIsAhead,
+                StyleSupport = style.SupportCount,
+                StylePHold = style.PHoldLine,
+                StylePDefend = style.PDefendInside,
+                StylePLateBrake = style.PLateBrake,
+                StylePSwitchback = style.PSwitchback,
+                StylePYield = style.PYieldBackOut,
+                ProposedManeuver = plan.Maneuver,
+                ExecutedManeuver = plan.Maneuver,
+                TargetSide = plan.TargetSide,
+                LateBraking = plan.LateBraking,
+                PredictedMarginS = plan.ExpectedMarginS,
+                PredictedRisk = plan.RiskScore,
+                UsedNeuralResponse = plan.UsedNeuralModel,
+                UsedFallback = plan.UsedFallback,
+            };
+        }
+
+        private void OnCollisionEnter(Collision collision)
+        {
+            if (!_hasActiveEncounter || collision.rigidbody == null) return;
+            if (collision.rigidbody.GetComponent<F1CarController>() != null)
+                _encHadContact = true;
         }
 
         /// <summary>
@@ -708,32 +991,72 @@ namespace F1Racing.AI.Driving
                            : ahead ? "passed" : "still behind";
             Log?.Event($"encounter {Identity.driverName}#{_encounters}: {(backOutReason != null ? "back out (" + backOutReason + ")" : _encounterWhat + " ended")}, " +
                        $"{outcome} {NameOf(_diveTarget)}, safety override {_diveOverrideS:F1} s");
+
+            // Complete structured encounter: classify rival's ACTUAL response, update D04b style estimator, and log CSV row.
+            if (_hasActiveEncounter)
+            {
+                float oppEndSide = _encOppMidSide;
+                float oppEndSpeed = _encOppStartSpeed;
+                if (_diveTarget != null && _diveTarget.isActiveAndEnabled)
+                {
+                    var os = _track.Spline.GetSampleAtDistance(_diveTarget.LapDistance + F1TrackGenerator.StartLineDistance);
+                    float oLat = Vector3.Dot(_diveTarget.transform.position - os.Position, os.Right) - _line.OffsetAt(os.Distance);
+                    oppEndSide = LaneOf(oLat) - 1;
+                    var orb = _diveTarget.GetComponent<Rigidbody>();
+                    if (orb != null) oppEndSpeed = orb.linearVelocity.magnitude;
+                }
+                float selfEndSpeed = _rb != null ? _rb.linearVelocity.magnitude : _activeEncounter.SelfSpeedMs;
+                OpponentResponse observed = PlayerStyleEstimator.ClassifyObservedResponse(
+                    _activeEncounter.OpponentIsAhead, _activeEncounter.CornerSide,
+                    _encOppStartSide, _encOppMidSide, oppEndSide,
+                    _encOppStartSpeed, oppEndSpeed, selfEndSpeed, ahead);
+
+                _styleEstimator.RecordObservedEncounter(_activeEncounter.OpponentId, _activeEncounter.OpponentIsAhead, observed);
+                _activeEncounter.ObservedResponse = observed;
+                _activeEncounter.SafetyOverrideS = _diveOverrideS;
+                _activeEncounter.HadContact = _encHadContact;
+                _activeEncounter.HadOffTrack = _encHadOffTrack;
+                _activeEncounter.Aborted = backOutReason != null;
+                _activeEncounter.AbortReason = backOutReason ?? "";
+                _activeEncounter.ExecutedManeuver = backOutReason != null ? Maneuver.BackOut : _activeEncounter.ProposedManeuver;
+                _activeEncounter.Outcome = backOutReason == "reset" ? "reset"
+                                         : backOutReason != null ? "aborted"
+                                         : defence ? (ahead ? "kept_ahead" : "passed_by")
+                                         : ahead ? "passed" : "still_behind";
+                Log?.TacticalEncounter(_activeEncounter);
+                _hasActiveEncounter = false;
+            }
+
             if (backOutReason != null)
             {
                 _pendingEvent += "backout ";
                 _bypassDwell = true;
                 _tactics.Release();
                 _planner?.Release();
+                _acPlanner?.Release();
             }
             _diveTarget = null;
             _diveUntil = 0f;
+            _activePaceScale = 1f;
         }
 
         private static string NameOf(TrackProgress p) =>
             p == null ? "?" : p.TryGetComponent(out AIDriver d) ? d.Identity.driverName : p.name;
 
-        /// <summary>True when the track bends both ways within the next SBendLookS at speed (a fast S-bend or chicane).</summary>
+        /// <summary>True when entering a genuinely FAST S-bend (e.g., Ascari), never firing 180 m early for slow T1/T2 chicane.</summary>
         private bool InFastSBend(float splineM, float speed)
         {
             if (speed < SBendMinSpeedMs) return false;
-            float kMax = 0f, kMin = 0f;
-            for (float d = 0f; d <= speed * SBendLookS; d += 5f)
+            float lookM = Mathf.Min(speed * 0.85f, 65f);
+            float kMax = 0f, kMin = 0f, minTarget = float.MaxValue;
+            for (float d = 0f; d <= lookM; d += 5f)
             {
                 float kc = _track.Spline.GetSampleAtDistance(splineM + d).SignedCurvature;
                 kMax = Mathf.Max(kMax, kc);
                 kMin = Mathf.Min(kMin, kc);
+                if (_profile != null) minTarget = Mathf.Min(minTarget, _profile.TargetAt(splineM + d));
             }
-            return kMax > SBendCurvature && kMin < -SBendCurvature;
+            return kMax > SBendCurvature && kMin < -SBendCurvature && minTarget > SlowCornerMs;
         }
 
         /// <summary>

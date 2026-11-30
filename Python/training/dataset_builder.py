@@ -14,16 +14,13 @@ from __future__ import annotations
 import csv
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .track_kinematics import (
     BOT_FAMILIES,
     CIRCUITS,
     RESPONSE_NAMES,
-    CircuitSpec,
-    PlayerBotFamily,
-    ai_true_lap_time_s,
     encode_tactical_features,
     sample_true_opponent_response,
 )
@@ -64,8 +61,10 @@ class PaceDataset:
     run_ids: List[str]
     n_clean_obs: np.ndarray  # (N,) int32 number of real clean observations available
     is_holdout: np.ndarray   # (N,) bool (strict bot-family & track holdout!)
-    # Full multi-step sequences for Stage B H=3 rollout evaluation
+    # Full multi-step sequences for Stage B H=3 rollout evaluation (lap==4, matching benchmark)
     rollout_sequences: List[Dict]
+    # Additional non-holdout multi-step sequences (laps 2, 4, 6) for rollout-aware autoregressive training
+    train_rollout_sequences: List[Dict]
 
 
 def _load_unity_encounters(unity_logs_dir: Optional[str]) -> Tuple[List[np.ndarray], List[int], List[str], List[str], List[str], List[str]]:
@@ -254,6 +253,7 @@ def build_pace_dataset(
     rng = np.random.default_rng(seed)
     xs, ys, fams, trks, runs, n_cleans, holdouts = [], [], [], [], [], [], []
     rollout_sequences: List[Dict] = []
+    train_rollout_sequences: List[Dict] = []
 
     circuit_list = list(CIRCUITS.values())
 
@@ -339,9 +339,10 @@ def build_pace_dataset(
                 n_cleans.append(n_eff)
                 holdouts.append(is_hold)
 
-                # Store 3-step rollout benchmark cases (Stage B H=3 evaluation)
-                if lap == 4 and len(true_clean_norms) >= 8:
-                    rollout_sequences.append({
+                # Store 3-step rollout benchmark cases (Stage B H=3 evaluation at lap==4)
+                # and rollout-aware training sequences at laps (2, 4, 6) for non-holdout runs.
+                if lap in (2, 4, 6) and lap + 3 < len(true_clean_norms):
+                    seq_entry = {
                         "run_id": run_id,
                         "family": fam_name,
                         "track_id": circuit.track_id,
@@ -354,7 +355,11 @@ def build_pace_dataset(
                         "future_traffic": traffic_flags[lap + 1: lap + 4],
                         "future_quali": quali_flags[lap + 1: lap + 4],
                         "track_fam": track_fam_start + n_eff,
-                    })
+                    }
+                    if lap == 4:
+                        rollout_sequences.append(seq_entry)
+                    if not is_hold:
+                        train_rollout_sequences.append(seq_entry)
 
     return PaceDataset(
         X=np.asarray(xs, dtype=np.float32),
@@ -365,6 +370,7 @@ def build_pace_dataset(
         n_clean_obs=np.asarray(n_cleans, dtype=np.int32),
         is_holdout=np.asarray(holdouts, dtype=bool),
         rollout_sequences=rollout_sequences,
+        train_rollout_sequences=train_rollout_sequences,
     )
 
 

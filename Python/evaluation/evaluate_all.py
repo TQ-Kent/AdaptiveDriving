@@ -45,44 +45,53 @@ class OnnxTacticalPredictor:
     def __init__(self, artifacts_dir: str):
         with open(os.path.join(artifacts_dir, "tactical_response_manifest.json"), encoding="utf-8") as f:
             self.manifest = json.load(f)
+        self.is_v2 = self.manifest.get("schema_version", 1) >= 2
         self.mean = np.asarray(self.manifest["feature_mean"], dtype=np.float32)
-        self.std = np.asarray(self.manifest["feature_std"], dtype=np.float32)
-        self.temp = float(self.manifest["temperature"])
-        onnx_path = os.path.join(artifacts_dir, self.manifest["members"][0]["onnx_file"])
-        self.sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
-        self.in_name = self.sess.get_inputs()[0].name
+        self.std = np.maximum(np.float32(1e-6), np.asarray(self.manifest["feature_std"], dtype=np.float32))
+        self.temp = max(0.05, float(self.manifest["temperature"]))
+        self.sessions = []
+        for mem in self.manifest["members"]:
+            s = ort.InferenceSession(os.path.join(artifacts_dir, mem["onnx_file"]), providers=["CPUExecutionProvider"])
+            self.sessions.append((s, s.get_inputs()[0].name))
 
     def predict_probs(self, feat_raw: np.ndarray) -> np.ndarray:
-        z = np.clip((feat_raw - self.mean) / np.maximum(1e-6, self.std), -8.0, 8.0).astype(np.float32)[None, :]
-        logits = self.sess.run(None, {self.in_name: z})[0][0] / self.temp
-        logits -= np.max(logits)
-        p = np.exp(logits)
-        return p / p.sum()
+        x = np.asarray(feat_raw, dtype=np.float32)
+        inp = x[None, :] if self.is_v2 else np.clip((x - self.mean) / self.std, -8.0, 8.0).astype(np.float32)[None, :]
+        acc = np.zeros(int(self.manifest["output_dim"]), dtype=np.float64)
+        for sess, in_name in self.sessions:
+            logits = sess.run(None, {in_name: inp})[0][0] / self.temp
+            logits = logits - np.max(logits)
+            p = np.exp(logits)
+            acc += p / p.sum()
+        return acc / len(self.sessions)
 
 
 class OnnxM01Ensemble:
     def __init__(self, artifacts_dir: str):
         with open(os.path.join(artifacts_dir, "m01_pace_ensemble_manifest.json"), encoding="utf-8") as f:
             self.manifest = json.load(f)
+        self.is_v2 = self.manifest.get("schema_version", 1) >= 2
         self.mean = np.asarray(self.manifest["feature_mean"], dtype=np.float32)
-        self.std = np.asarray(self.manifest["feature_std"], dtype=np.float32)
+        self.std = np.maximum(np.float32(1e-6), np.asarray(self.manifest["feature_std"], dtype=np.float32))
         self.t_mean = float(self.manifest["target_mean"])
         self.t_std = float(self.manifest["target_std"])
-        self.sessions = [
-            ort.InferenceSession(os.path.join(artifacts_dir, m["onnx_file"]), providers=["CPUExecutionProvider"])
-            for m in self.manifest["members"]
-        ]
+        self.var_scale = float(self.manifest.get("variance_scale", 1.0))
+        self.sessions = []
+        for m in self.manifest["members"]:
+            s = ort.InferenceSession(os.path.join(artifacts_dir, m["onnx_file"]), providers=["CPUExecutionProvider"])
+            self.sessions.append((s, s.get_inputs()[0].name))
 
     def predict(self, feat_raw: np.ndarray) -> Tuple[float, float, float]:
-        z = np.clip((feat_raw - self.mean) / np.maximum(1e-6, self.std), -8.0, 8.0).astype(np.float32)[None, :]
+        x = np.asarray(feat_raw, dtype=np.float32)
+        inp = x[None, :] if self.is_v2 else np.clip((x - self.mean) / self.std, -8.0, 8.0).astype(np.float32)[None, :]
         means, vars_ = [], []
-        for s in self.sessions:
-            out = s.run(None, {s.get_inputs()[0].name: z})[0][0]
-            means.append(float(out[0]) * self.t_std + self.t_mean)
+        for sess, in_name in self.sessions:
+            out = sess.run(None, {in_name: inp})[0][0]
+            means.append(float(out[0]) if self.is_v2 else float(out[0]) * self.t_std + self.t_mean)
             vars_.append(math.exp(float(np.clip(out[1], -9.0, -1.0))))
         m_arr = np.asarray(means)
         ens_mean = float(np.clip(m_arr.mean(), 0.70, 1.60))
-        tot_std = math.sqrt(max(1e-6, float(np.mean(vars_)) + float(m_arr.var())))
+        tot_std = math.sqrt(max(1e-6, (float(np.mean(vars_)) + float(m_arr.var())) * self.var_scale))
         disagree = float(np.std(m_arr))
         return ens_mean, tot_std, disagree
 
@@ -298,21 +307,28 @@ def _mpc_select_difficulty(
         float(np.clip(var_n, 0.0, 0.30)), min(1.0, len(recent_clean) / 20.0), 0.0, 0.0
     ], dtype=np.float32)
 
+    # Precompute the 3-step M01 player pace rollout ONCE (independent of candidate AI difficulty d!)
+    feat = init_feat.copy()
+    player_laps_s = []
+    player_stds = []
+    for _ in range(3):
+        p_norm, p_std, _ = m01.predict(feat)
+        p_lap = p_norm * ref_s + personal_b_s
+        player_laps_s.append(p_lap)
+        player_stds.append(p_std)
+        feat[1:5] = feat[0:4]
+        feat[0] = p_lap / ref_s
+        feat[6:10] = feat[5:9]
+        feat[5] = 0.0
+
     best_d, best_j = current_d, float("inf")
+    unc_term = 0.15 * sum(player_stds)
     for d in candidates:
-        feat = init_feat.copy()
-        j = 0.0
-        for _ in range(3):
-            p_norm, p_std, _ = m01.predict(feat)
-            p_lap = p_norm * ref_s + personal_b_s
-            ai_lap, _, _, _ = query_m02_table(m02_asset, track_id, d, False)
-            delta = ai_lap - p_lap
-            band_err = max(0.0, abs(delta) - 0.25)
-            j += band_err ** 2 + 12.0 * ((d - current_d) ** 2) + 0.15 * p_std
-            feat[1:5] = feat[0:4]
-            feat[0] = p_lap / ref_s
-            feat[6:10] = feat[5:9]
-            feat[5] = 0.0
+        ai_lap, _, _, _ = query_m02_table(m02_asset, track_id, d, False)
+        j = unc_term + 3.0 * 12.0 * ((d - current_d) ** 2)
+        for p_lap in player_laps_s:
+            band_err = max(0.0, abs(ai_lap - p_lap) - 0.25)
+            j += band_err ** 2
         if j < best_j:
             best_j, best_d = j, d
     return best_d

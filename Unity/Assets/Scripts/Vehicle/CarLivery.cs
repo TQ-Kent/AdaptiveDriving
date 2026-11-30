@@ -8,7 +8,10 @@ namespace F1Racing.Vehicle
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
         /// <summary>Gives the car its own body material in <paramref name="color"/>, so clones stop sharing the template's paint.</summary>
-        public static void Apply(F1CarController car, Color color)
+        public static void Apply(F1CarController car, Color color) => Apply(car, color, color);
+
+        /// <summary>Applies the team's primary livery colour to the chassis and the driver's accent colour to the helmet mesh.</summary>
+        public static void Apply(F1CarController car, Color primary, Color helmetAccent)
         {
             Material own = null;
             foreach (Renderer r in car.GetComponentsInChildren<Renderer>(true))
@@ -18,9 +21,20 @@ namespace F1Racing.Vehicle
                 if (own == null)
                 {
                     own = new Material(shared) { name = car.name + "_Body_Mat" };
-                    own.SetColor(BaseColor, color);
+                    own.SetColor(BaseColor, primary);
                 }
                 r.sharedMaterial = own;
+            }
+
+            if (car.driverHelmetMesh != null)
+            {
+                Renderer hr = car.driverHelmetMesh.GetComponentInChildren<Renderer>(true);
+                if (hr != null && hr.sharedMaterial != null && hr.sharedMaterial.HasProperty(BaseColor))
+                {
+                    var hMat = new Material(hr.sharedMaterial) { name = car.name + "_Helmet_Mat" };
+                    hMat.SetColor(BaseColor, helmetAccent);
+                    hr.sharedMaterial = hMat;
+                }
             }
         }
 

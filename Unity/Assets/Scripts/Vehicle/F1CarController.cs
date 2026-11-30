@@ -72,10 +72,10 @@ namespace F1Racing.Vehicle
         public float dragAreaCdA = 1.4f;
         [Tooltip("Lift area Cl*A (m^2). 4.8 gives ~2.3x the car's weight in downforce at 290 km/h.")]
         public float liftAreaClA = 4.8f;
-        [Tooltip("Share of drag removed while DRS is open.")]
-        [Range(0f, 0.5f)] public float drsDragReduction = 0.1f;
-        [Tooltip("Share of drag removed at full slipstream (right behind another car). Provisional.")]
-        [Range(0f, 0.5f)] public float slipstreamDragCut = 0.25f;
+        [Tooltip("Share of drag removed while DRS is open (shared by human and AI; tuned for 45%-scaled Monza straights).")]
+        [Range(0f, 0.6f)] public float drsDragReduction = 0.46f;
+        [Tooltip("Share of drag removed at full slipstream right behind another car (shared by human and AI).")]
+        [Range(0f, 0.6f)] public float slipstreamDragCut = 0.42f;
         public float drsMinSpeedKmh = 120f;
 
         [Header("Steering")]
@@ -166,6 +166,8 @@ namespace F1Racing.Vehicle
         private float _wheelbase = 3f;
         private float _keySteer, _keyThrottle; // shaped keyboard input
         private Material _brakeLightMat;
+        private static Mesh _sharedCarHullMesh;
+        private static PhysicsMaterial _sharedCarBodyPhysMat;
 
         // Procedural engine synth state (used when engineAudioSource has no AudioClip)
         private bool _useProceduralSynth;
@@ -184,6 +186,13 @@ namespace F1Racing.Vehicle
             _rb.linearDamping = 0f; // aero drag and rolling resistance are explicit forces
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            // Realistic collision solver limits: prevent PhysX depenetration from catapulting cars into the air or helicopter-spinning.
+            _rb.maxDepenetrationVelocity = 3.0f;
+            _rb.maxAngularVelocity = 5.5f;
+            _rb.solverIterations = 10;
+            _rb.solverVelocityIterations = 4;
+
+            SetupUnifiedCollisionHull();
 
             ConfigureWheelColliderPhysics(frontLeftCollider, isFront: true);
             ConfigureWheelColliderPhysics(frontRightCollider, isFront: true);
@@ -212,6 +221,191 @@ namespace F1Racing.Vehicle
                 engineAudioSource.volume = 0.16f;
                 engineAudioSource.Play();
             }
+        }
+
+        /// <summary>
+        /// Replaces the 5 interlocking child chassis BoxColliders (sharp 6 cm FrontWing blade + concave wheel-well pockets
+        /// with default 0.6 friction) with one smooth, strictly convex, vertical-walled chamfered racing prism and low-friction
+        /// PhysicsMaterial. Shared identically across human and AI cars so rubs glance cleanly without hooking or launching.
+        /// </summary>
+        private void SetupUnifiedCollisionHull()
+        {
+            // Capture the exact original compact F1 chassis inertia tensor from the 5 structural BoxColliders
+            // BEFORE swapping to the full-footprint convex hull (which would otherwise inflate yaw inertia by ~1.76x,
+            // causing sluggish turn-in and high-speed steering oscillation). Works identically on scene cars and clones!
+            BoxCollider[] chassisBoxes = GetComponentsInChildren<BoxCollider>(true);
+            Transform existing = transform.Find("UnifiedCollisionHull");
+            MeshCollider existingMc = existing != null ? existing.GetComponent<MeshCollider>() : null;
+            if (existingMc != null) existingMc.enabled = false;
+            foreach (BoxCollider bc in chassisBoxes)
+                if (!bc.isTrigger) bc.enabled = true;
+            _rb.centerOfMass = centreOfMass;
+            _rb.ResetInertiaTensor();
+            Vector3 origInertia = _rb.inertiaTensor;
+            Quaternion origInertiaRot = _rb.inertiaTensorRotation;
+
+            if (_sharedCarHullMesh == null) _sharedCarHullMesh = BuildChamferedCarHullMesh();
+            if (_sharedCarBodyPhysMat == null)
+            {
+                _sharedCarBodyPhysMat = new PhysicsMaterial("F1_CarBody_PhysMat")
+                {
+                    dynamicFriction = 0.08f,
+                    staticFriction = 0.08f,
+                    bounciness = 0.04f,
+                    frictionCombine = PhysicsMaterialCombine.Minimum,
+                    bounceCombine = PhysicsMaterialCombine.Minimum,
+                };
+            }
+
+            GameObject hullGo = existing != null ? existing.gameObject : new GameObject("UnifiedCollisionHull");
+            if (existing == null)
+            {
+                hullGo.transform.SetParent(transform, false);
+                hullGo.layer = gameObject.layer;
+            }
+            // Note: never use C# `??` on UnityEngine.Object (fake-null breaks ?? in Editor).
+            MeshCollider mc = hullGo.GetComponent<MeshCollider>();
+            if (mc == null) mc = hullGo.AddComponent<MeshCollider>();
+            mc.cookingOptions = MeshColliderCookingOptions.EnableMeshCleaning | MeshColliderCookingOptions.WeldColocatedVertices;
+            mc.convex = true;
+            mc.sharedMesh = _sharedCarHullMesh;
+            mc.sharedMaterial = _sharedCarBodyPhysMat;
+            mc.enabled = true;
+
+            // Only disable the 5 interlocking child chassis BoxColliders once the convex hull collider is live!
+            if (mc != null && mc.sharedMesh != null)
+            {
+                foreach (BoxCollider bc in chassisBoxes)
+                    if (!bc.isTrigger) bc.enabled = false;
+            }
+
+            // Restore the original compact F1 mass distribution & inertia tensor so handling stays razor-sharp and weave-free.
+            _rb.centerOfMass = centreOfMass;
+            _rb.inertiaTensorRotation = origInertiaRot;
+            _rb.inertiaTensor = origInertia;
+        }
+
+        /// <summary>
+        /// Builds a strictly convex 10-sided vertical-walled chamfered prism (y = 0.22..0.74 m, x = +-0.94 m, z = -2.10..+2.68 m).
+        /// Vertical walls keep every car-to-car contact normal horizontal (preventing scooping/launching), and chamfered ends
+        /// with no wheel-well cutouts prevent interlocking/sticking.
+        /// </summary>
+        public static Mesh BuildChamferedCarHullMesh()
+        {
+            const float yBot = 0.22f;
+            const float yTop = 0.74f;
+            // Strictly convex 10-point footprint (clockwise in XZ looking down from +Y).
+            Vector2[] ring =
+            {
+                new Vector2( 0.48f,  2.68f),
+                new Vector2( 0.78f,  2.45f),
+                new Vector2( 0.94f,  1.95f),
+                new Vector2( 0.94f, -1.65f),
+                new Vector2( 0.74f, -2.10f),
+                new Vector2(-0.74f, -2.10f),
+                new Vector2(-0.94f, -1.65f),
+                new Vector2(-0.94f,  1.95f),
+                new Vector2(-0.78f,  2.45f),
+                new Vector2(-0.48f,  2.68f),
+            };
+            int n = ring.Length;
+            var verts = new Vector3[n * 2];
+            for (int i = 0; i < n; i++)
+            {
+                verts[i] = new Vector3(ring[i].x, yBot, ring[i].y);
+                verts[n + i] = new Vector3(ring[i].x, yTop, ring[i].y);
+            }
+
+            var tris = new System.Collections.Generic.List<int>(n * 12);
+            // Vertical side quads (clockwise from outside -> outward normals strictly horizontal)
+            for (int i = 0; i < n; i++)
+            {
+                int next = (i + 1) % n;
+                tris.Add(i); tris.Add(next); tris.Add(n + next);
+                tris.Add(i); tris.Add(n + next); tris.Add(n + i);
+            }
+            // Top cap (+Y) and bottom cap (-Y)
+            for (int i = 1; i < n - 1; i++)
+            {
+                tris.Add(n); tris.Add(n + i); tris.Add(n + i + 1);
+                tris.Add(0); tris.Add(i + 1); tris.Add(i);
+            }
+
+            var mesh = new Mesh { name = "F1_UnifiedCollisionHull" };
+            mesh.vertices = verts;
+            mesh.triangles = tris.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Pure collision velocity stabilizer (shared across all cars, tested in SeamSelfCheck).</summary>
+        public static void StabilizeCollisionVelocities(
+            ref Vector3 linearVel,
+            ref Vector3 localAngVel,
+            bool sustainedContact)
+        {
+            // Prevent catapulting cars vertically into the air on impact.
+            float maxUp = sustainedContact ? 0.6f : 1.0f;
+            if (linearVel.y > maxUp) linearVel.y = maxUp;
+
+            // Keep realistic yaw nudge/spin while damping unrealistic flip/roll/pitch spikes.
+            float pitchRollDamp = sustainedContact ? 0.30f : 0.20f;
+            float maxYaw = sustainedContact ? 2.2f : 2.8f;
+            localAngVel.x *= pitchRollDamp;
+            localAngVel.z *= pitchRollDamp;
+            localAngVel.y = Mathf.Clamp(localAngVel.y, -maxYaw, maxYaw);
+        }
+
+        private void OnCollisionEnter(Collision collision) => HandleRealisticCollision(collision, sustained: false);
+        private void OnCollisionStay(Collision collision) => HandleRealisticCollision(collision, sustained: true);
+
+        private void HandleRealisticCollision(Collision collision, bool sustained)
+        {
+            if (_rb == null || collision.contactCount == 0) return;
+
+            bool isOtherCar = collision.rigidbody != null && collision.rigidbody.GetComponent<F1CarController>() != null;
+            Vector3 avgNormal = Vector3.zero;
+            for (int i = 0; i < collision.contactCount; i++) avgNormal += collision.GetContact(i).normal;
+            avgNormal /= collision.contactCount;
+
+            // Ignore pure ground/road contact so normal kerbs & suspension work untouched.
+            if (!isOtherCar && avgNormal.y > 0.65f) return;
+
+            Vector3 v = _rb.linearVelocity;
+            Vector3 localAng = transform.InverseTransformDirection(_rb.angularVelocity);
+            StabilizeCollisionVelocities(ref v, ref localAng, sustained);
+
+            if (isOtherCar)
+            {
+                // Anti-sticking: on sustained car-to-car contact, ensure a small purely-horizontal separation velocity
+                // so touching cars smoothly slide apart instead of ever remaining interlocked.
+                if (sustained)
+                {
+                    Vector3 sep = transform.position - collision.transform.position;
+                    sep.y = 0f;
+                    if (sep.sqrMagnitude < 1e-4f) sep = transform.right;
+                    sep.Normalize();
+                    float sepSpeed = Vector3.Dot(v, sep);
+                    if (sepSpeed < 1.2f)
+                        v += sep * Mathf.Min(1.2f - sepSpeed, 1.4f);
+                }
+                else
+                {
+                    // Absorb excessive horizontal bounce velocity on hard impacts (carbon crush energy loss, no ping-pong).
+                    Vector3 hNorm = new Vector3(avgNormal.x, 0f, avgNormal.z);
+                    if (hNorm.sqrMagnitude > 1e-4f)
+                    {
+                        hNorm.Normalize();
+                        float bounceOut = Vector3.Dot(v, hNorm);
+                        if (bounceOut > 4.5f)
+                            v -= hNorm * ((bounceOut - 4.5f) * 0.45f);
+                    }
+                }
+            }
+
+            _rb.linearVelocity = v;
+            _rb.angularVelocity = transform.TransformDirection(localAng);
         }
 
         private void Update()

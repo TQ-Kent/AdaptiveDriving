@@ -10,7 +10,6 @@ Usage: python evaluation/analyze_player.py [logs_dir]
 """
 import csv
 import os
-import statistics
 import sys
 
 G = 9.81

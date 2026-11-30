@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.Text;
+using F1Racing.AI.Adaptation;
 using F1Racing.AI.Driving;
+using F1Racing.AI.Models;
+using F1Racing.Policy;
 using F1Racing.Track;
 using F1Racing.Vehicle;
 using UnityEngine;
@@ -12,7 +15,8 @@ namespace F1Racing.Race
     /// <summary>Menu choices. Static so they survive the scene reload that restarts a race.</summary>
     public static class RaceSettings
     {
-        public const int Laps = 3;
+        public static readonly int[] LapChoices = { 3, 5, 8 };
+        public static int Laps = 5;
         public static readonly string[] DifficultyNames = { "Easy", "Normal", "Hard", "Expert" };
         public static readonly float[] DifficultyValues = { 0.25f, 0.5f, 0.8f, 1f };
 
@@ -23,12 +27,22 @@ namespace F1Racing.Race
         public static bool HumanPlayer = false;
         /// <summary>Show the AI racing line painted on the track (L key or menu). Visual only.</summary>
         public static bool ShowRacingLine;
+        /// <summary>Show the v1.2 D04 Tactical World Model debug overlay (T key or menu). Visual only.</summary>
+        public static bool ShowTacticalDebug;
         /// <summary>Restart: reload straight into the countdown with the same settings.</summary>
         public static bool SkipMenu;
         /// <summary>Ghost cars: no car-to-car collisions (all cars, human and AI alike). Locked at the start like difficulty.</summary>
         public static bool Ghost = false;
-        /// <summary>v1.2 D04 variant for every AI: the lookahead planner, or off for the scripted baseline (to compare). Set at grid build.</summary>
-        public static bool LookaheadTactics = true;
+        /// <summary>v1.2 D04 variant for every AI: Scripted, NonInteractiveLookahead, ActionConditionedTemplate, or ActionConditionedNeural.</summary>
+        public static TacticalVariant TacticalMode = TacticalVariant.ActionConditionedNeural;
+        /// <summary>Backward-compatible flag synced with <see cref="TacticalMode"/>.</summary>
+        public static bool LookaheadTactics
+        {
+            get => TacticalMode != TacticalVariant.Scripted;
+            set => TacticalMode = value ? TacticalVariant.ActionConditionedTemplate : TacticalVariant.Scripted;
+        }
+        /// <summary>Challenge policy mode: CompetitiveSeason (locked for race) or AdaptiveTraining (opt-in bounded live updates).</summary>
+        public static ChallengeMode ChallengeMode = ChallengeMode.CompetitiveSeason;
         /// <summary>Unnamed physics layer the cars are moved to so their mutual collisions can be switched off.</summary>
         public const int CarLayer = 8;
 
@@ -37,12 +51,16 @@ namespace F1Racing.Race
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
+            Laps = 5;
             DifficultyIndex = 3;
             Opponents = MaxOpponents;
             HumanPlayer = false;
             ShowRacingLine = false;
+            ShowTacticalDebug = false;
             SkipMenu = false;
             Ghost = false;
+            TacticalMode = TacticalVariant.ActionConditionedNeural;
+            ChallengeMode = ChallengeMode.CompetitiveSeason;
         }
     }
 
@@ -54,6 +72,10 @@ namespace F1Racing.Race
         public AIDriver Driver;  // null for a human
         public bool IsHuman => Driver == null;
         public string Name => Car.carName;
+        public string ShortCode => Driver != null && !string.IsNullOrEmpty(Driver.Identity.shortCode) ? Driver.Identity.shortCode : Name;
+        public int DriverNumber => Driver != null ? Driver.Identity.driverNumber : 0;
+        public string TeamName => Driver != null && !string.IsNullOrEmpty(Driver.Identity.teamName) ? Driver.Identity.teamName : "Player";
+        public string TowerLabel => DriverNumber > 0 ? $"#{DriverNumber,2} {ShortCode}" : Name;
 
         public readonly List<float> MarkerTimes = new List<float>(); // race time at each timing marker passed
         public readonly List<float> LapTimes = new List<float>();
@@ -65,14 +87,19 @@ namespace F1Racing.Race
 
         // Rules state (RaceRules), the same for human and AI.
         public int Strikes;
+        public int WeavingViolations;
+        public int BrakingMoveViolations;
         public float PenaltyS;
         public bool CurrentLapValid = true;
         public bool JumpStart;
         public bool BlueFlag, YellowAhead, DrsEligible;
+        public readonly bool[] DrsZoneEligible = new bool[RaceRules.Zones.Length];
         public float ReactionS;            // AI only: delay after lights out before it moves
         public string Message = "";        // latest steward note for the HUD
         public float MessageTime = -99f;
         internal TrackLimitMonitor Limits;
+        internal StraightWeavingMonitor Weaving;
+        internal MovingUnderBrakingMonitor BrakingMove;
         internal Vector3 GridPosition;
         internal float SplineM = float.NaN, Lateral, Speed;
 
@@ -158,7 +185,14 @@ namespace F1Racing.Race
 
         private readonly List<RaceEntry> _entries = new List<RaceEntry>();
         private readonly List<RaceEntry> _order = new List<RaceEntry>();
+        private readonly List<AIDriver> _aiDrivers = new List<AIDriver>();
         private RaceLog _log;
+        private ChallengePolicyService _policy;
+        private FairnessGovernor _governor;
+        private DifficultyConfigApplier _applier;
+        private ObservationQualityGate _qualityGate;
+        private PlayerProfileEstimator _profileEstimator;
+        private MPCChallengePlanner _mpcPlanner;
         private double _startTime, _countdownStart, _lightsOutAt;
         private float _flagTime, _nextFlush, _lapLength, _nextHumanSample, _nextInputSample;
         private string _lastOrder = "", _pendingOrder;
@@ -168,9 +202,11 @@ namespace F1Racing.Race
         private TrackFlagController _flags;
         private TrackFlagState _flagShown = TrackFlagState.Green;
         private int _lightsShown = -1;
-        // Per DRS zone: race time and car of the last crossing of its detection line.
+        // Per DRS zone: exact interpolated race time and car of the last crossing of its detection line.
         private readonly float[] _detectTime = new float[RaceRules.Zones.Length];
         private readonly RaceEntry[] _detectCar = new RaceEntry[RaceRules.Zones.Length];
+        private readonly List<(RaceEntry entry, float crossTime)> _zoneCrossings = new List<(RaceEntry, float)>(24);
+        private float _prevRulesTime;
 
         public static RaceManager Create(IEnumerable<F1CarController> cars, float lapLength)
         {
@@ -181,7 +217,11 @@ namespace F1Racing.Race
             {
                 var e = new RaceEntry { Car = car, Progress = car.GetComponent<TrackProgress>(), Driver = car.GetComponent<AIDriver>() };
                 car.DrsAllowed = false; // only RaceRules opens DRS during a race
-                if (e.Driver != null) e.ReactionS = ReactionTime(car.carName);
+                if (e.Driver != null)
+                {
+                    e.ReactionS = ReactionTime(car.carName);
+                    rm._aiDrivers.Add(e.Driver);
+                }
                 rm._entries.Add(e);
                 if (e.IsHuman && car.controlMode == ControlMode.Player1_WASD) rm.Player = e;
                 e.Progress.LapCompleted += p => rm.OnLap(e);
@@ -204,9 +244,19 @@ namespace F1Racing.Race
             _lightsOutAt = _countdownStart + 5.0 + Random.Range(0.4f, 1.4f);
 
             _log = new RaceLog();
+            _policy = new ChallengePolicyService();
+            _policy.ConfigureMode(RaceSettings.ChallengeMode);
+            _policy.ConfirmAndLockPreQualifying(RaceSettings.Difficulty);
+            _policy.BeginSession(SessionType.Race, $"Race-{System.DateTime.UtcNow:HHmmss}", RaceSettings.Laps);
+            _governor = new FairnessGovernor();
+            _applier = new DifficultyConfigApplier(_policy);
+            _qualityGate = new ObservationQualityGate();
+            _profileEstimator = new PlayerProfileEstimator();
+            _mpcPlanner = new MPCChallengePlanner(ModelRegistry.PaceEnsemble, ModelRegistry.CalibratedAIPace);
+
             _log.Event($"race settings locked: laps={RaceSettings.Laps} difficulty={RaceSettings.DifficultyNames[RaceSettings.DifficultyIndex]} " +
-                       $"({RaceSettings.Difficulty:F2}, manual) cars={_entries.Count} ghost={RaceSettings.Ghost} " +
-                       $"tactics={(RaceSettings.LookaheadTactics ? "lookahead" : "scripted")}");
+                       $"({RaceSettings.Difficulty:F2}, {RaceSettings.ChallengeMode}) cars={_entries.Count} ghost={RaceSettings.Ghost} " +
+                       $"tactics={RaceSettings.TacticalMode} neural={(ModelRegistry.TacticalResponseEnsemble != null ? $"loaded({ModelRegistry.TacticalResponseEnsemble.MemberCount}x)" : "fallback")}");
             ApplyGhost(RaceSettings.Ghost);
             string spec = _entries[0].Car.PhysicsSpecKey();
             bool sameSpec = _entries.TrueForAll(e => e.Car.PhysicsSpecKey() == spec);
@@ -313,17 +363,29 @@ namespace F1Racing.Race
         private void ApplyRules()
         {
             float now = RaceTime;
+            float prevTime = _prevRulesTime > 0f ? _prevRulesTime : now;
+            float dtRules = Mathf.Max(0f, now - prevTime);
+            _prevRulesTime = now;
             CatmullRomSpline spline = null;
-            foreach (RaceEntry e in _entries)
+
+            // Pass 1: update positions/track limits and remember each car's previous splineM for chronological DRS detection.
+            var prevMs = new float[_entries.Count];
+            for (int idx = 0; idx < _entries.Count; idx++)
             {
+                RaceEntry e = _entries[idx];
                 spline ??= e.Progress.track.Spline;
-                float prevM = e.SplineM;
+                prevMs[idx] = e.SplineM;
                 e.SplineM = Mathf.Repeat(e.Progress.LapDistance + F1TrackGenerator.StartLineDistance, _lapLength);
                 var rb = e.Car.GetComponent<Rigidbody>();
                 var here = spline.Samples[spline.FindNearestSampleIndex(rb.position)];
                 e.Lateral = Vector3.Dot(rb.position - here.Position, here.Right);
                 e.Speed = rb.linearVelocity.magnitude;
-                if (e.Finished) { e.Car.DrsAllowed = false; continue; }
+                if (e.Finished)
+                {
+                    e.Car.DrsAllowed = false;
+                    e.DrsEligible = false;
+                    continue;
+                }
 
                 // Track limits: one strike per excursion; the lap is no longer valid for best/fastest lap.
                 if (e.Limits.Step(e.Lateral, e.Progress.track.trackWidth * 0.5f))
@@ -335,52 +397,112 @@ namespace F1Racing.Race
                     Note(e, pen > 0f ? $"Track limits strike {e.Strikes}: +{pen:F0} s"
                           : e.Strikes == RaceRules.BlackWhiteFlagStrike ? $"Track limits strike {e.Strikes}: BLACK AND WHITE FLAG, next one is +{RaceRules.TrackLimitPenaltyS:F0} s"
                           : $"Track limits strike {e.Strikes} (lap time deleted)");
-                    // Where and which side, for tuning: inside = cut the corner, outside = ran wide.
                     _log?.Event($"  {e.Name} off at lap {e.Progress.Laps + 1}, {e.Progress.LapDistance:F0} m, " +
                                 $"{(e.Lateral * here.SignedCurvature > 0f ? "inside" : "outside")} ({e.Lateral:F1} m, R {1f / Mathf.Max(1e-4f, Mathf.Abs(here.SignedCurvature)):F0} m, {e.Speed * 3.6f:F0} km/h)");
                 }
+            }
 
-                // DRS: eligibility is decided at the detection line, used in the zone after it.
-                bool allowed = false;
+            // Pass 2: FIA DRS detection per zone in exact chronological crossing order (sub-frame interpolated).
+            for (int z = 0; z < RaceRules.Zones.Length; z++)
+            {
+                DrsZone zone = RaceRules.Zones[z];
+                _zoneCrossings.Clear();
+                for (int idx = 0; idx < _entries.Count; idx++)
+                {
+                    RaceEntry e = _entries[idx];
+                    if (e.Finished || float.IsNaN(prevMs[idx])) continue;
+                    // Disarm zone right after exiting its EndM so eligibility never bleeds into the next lap.
+                    if (RaceRules.Crossed(prevMs[idx], e.SplineM, zone.EndM, _lapLength))
+                        e.DrsZoneEligible[z] = false;
+                    if (RaceRules.Crossed(prevMs[idx], e.SplineM, zone.DetectionM, _lapLength))
+                    {
+                        float frac = RaceRules.CrossingFraction(prevMs[idx], e.SplineM, zone.DetectionM, _lapLength);
+                        _zoneCrossings.Add((e, prevTime + dtRules * frac));
+                    }
+                }
+                _zoneCrossings.Sort((a, b) => a.crossTime.CompareTo(b.crossTime));
+                for (int c = 0; c < _zoneCrossings.Count; c++)
+                {
+                    (RaceEntry e, float crossTime) = _zoneCrossings[c];
+                    float gap = _detectCar[z] != null && _detectCar[z] != e ? crossTime - _detectTime[z] : float.PositiveInfinity;
+                    bool eligible = RaceRules.DrsEligibleForProgress(e.Progress.RaceProgress, _lapLength, gap);
+                    if (eligible) _log.Event($"{e.Name} DRS enabled (zone {z + 1}, {gap:F2} s behind)");
+                    e.DrsZoneEligible[z] = eligible;
+                    _detectTime[z] = crossTime;
+                    _detectCar[z] = e;
+                }
+            }
+
+            // Pass 3: activate DRS only inside an armed zone.
+            for (int idx = 0; idx < _entries.Count; idx++)
+            {
+                RaceEntry e = _entries[idx];
+                if (e.Finished) continue;
+                bool allowed = false, anyArmed = false;
                 for (int z = 0; z < RaceRules.Zones.Length; z++)
                 {
-                    DrsZone zone = RaceRules.Zones[z];
-                    if (!float.IsNaN(prevM) && RaceRules.Crossed(prevM, e.SplineM, zone.DetectionM, _lapLength))
-                    {
-                        float gap = _detectCar[z] != null && _detectCar[z] != e ? now - _detectTime[z] : float.PositiveInfinity;
-                        bool eligible = RaceRules.DrsEligible(e.Progress.Laps + 1, gap);
-                        if (eligible && !e.DrsEligible) _log.Event($"{e.Name} DRS enabled (zone {z + 1}, {gap:F2} s behind)");
-                        e.DrsEligible = eligible;
-                        _detectTime[z] = now;
-                        _detectCar[z] = e;
-                    }
-                    if (RaceRules.InZone(zone, e.SplineM, _lapLength)) allowed = e.DrsEligible;
+                    if (!e.DrsZoneEligible[z]) continue;
+                    anyArmed = true;
+                    if (RaceRules.InZone(RaceRules.Zones[z], e.SplineM, _lapLength)) allowed = true;
                 }
+                e.DrsEligible = anyArmed;
                 e.Car.DrsAllowed = allowed;
             }
 
-            // Blue flag: a car a lap or more up is within 1 s behind on the road. Yellow: a stopped car up to 250 m ahead.
+            // Blue flag, yellow flag, slipstream, and FIA defending/weaving + moving-under-braking stewarding (shared for human & AI).
             bool anyYellow = false;
             foreach (RaceEntry e in _entries)
             {
-                bool blue = false, yellow = false;
+                bool blue = false, yellow = false, closeChaser = false, closeBrakingRival = false;
                 float slip = 0f;
                 foreach (RaceEntry o in _entries)
                 {
                     if (o == e || o.Finished || float.IsNaN(o.SplineM) || float.IsNaN(e.SplineM)) continue;
                     float behind = Mathf.Repeat(e.SplineM - o.SplineM, _lapLength); // o is this far behind e on track
-                    // Slipstream (same rule for every car): o is ahead of e on the road, within 1 s and roughly in line.
-                    slip = Mathf.Max(slip, RaceRules.SlipstreamFactor((_lapLength - behind) / Mathf.Max(e.Speed, 10f), Mathf.Abs(o.Lateral - e.Lateral)));
+                    float ahead = _lapLength - behind;                              // o is this far ahead of e on track
+                    // Slipstream (same rule for every car): o is ahead of e on the road, within SlipstreamGapS and roughly in line.
+                    slip = Mathf.Max(slip, RaceRules.SlipstreamFactor(ahead / Mathf.Max(e.Speed, 10f), Mathf.Abs(o.Lateral - e.Lateral)));
+                    if (behind > 0.5f && behind <= RaceRules.WeavingThreatGapM) closeChaser = true;
+                    if (behind <= RaceRules.BrakingMoveThreatGapM || ahead <= 6f) closeBrakingRival = true;
                     if (o.Progress.RaceProgress - e.Progress.RaceProgress > _lapLength * 0.5f && behind < Mathf.Max(o.Speed, 10f) * RaceRules.BlueFlagGapS)
                         blue = true;
                     bool stopped = o.Speed < RaceRules.YellowStoppedMs && now > 8f;
-                    if (stopped && _lapLength - behind < RaceRules.YellowWarnAheadM) yellow = true;
+                    if (stopped && ahead < RaceRules.YellowWarnAheadM) yellow = true;
                     anyYellow |= stopped;
                 }
                 if (!e.Finished)
                 {
                     if (blue && !e.BlueFlag) Note(e, "BLUE FLAG: let the leaders through");
                     if (yellow && !e.YellowAhead && e.IsHuman) Note(e, "YELLOW FLAG: stopped car ahead");
+
+                    // FIA ISC Appendix L Ch. IV §2: steward weaving on straights & moving under braking (after lap-1 start pack).
+                    if (spline != null && e.Progress.RaceProgress > RaceRules.SlipstreamOffAfterStartM && !float.IsNaN(e.SplineM))
+                    {
+                        float curv = spline.GetSampleAtDistance(e.SplineM).SignedCurvature;
+                        float relLat = e.Driver != null && e.Driver.Line != null ? e.Lateral - e.Driver.Line.OffsetAt(e.SplineM) : e.Lateral;
+                        if (e.Weaving.Step(relLat, curv, e.Speed, closeChaser))
+                        {
+                            e.WeavingViolations++;
+                            if (e.WeavingViolations == 1)
+                                Note(e, "BLACK AND WHITE FLAG: Weaving on straight (1 defensive move max)");
+                            else
+                            {
+                                e.PenaltyS += RaceRules.WeavingPenaltyS;
+                                Note(e, $"Weaving on straight (#{e.WeavingViolations}): +{RaceRules.WeavingPenaltyS:F0} s");
+                            }
+                        }
+                        if (e.BrakingMove.Step(relLat, e.Car.Command.Brake, e.Speed, closeBrakingRival))
+                        {
+                            e.BrakingMoveViolations++;
+                            if (e.BrakingMoveViolations == 1)
+                                Note(e, "BLACK AND WHITE FLAG: Moving under braking");
+                            else
+                            {
+                                e.PenaltyS += RaceRules.MovingUnderBrakingPenaltyS;
+                                Note(e, $"Moving under braking (#{e.BrakingMoveViolations}): +{RaceRules.MovingUnderBrakingPenaltyS:F0} s");
+                            }
+                        }
+                    }
                 }
                 e.BlueFlag = blue && !e.Finished;
                 e.YellowAhead = yellow && !e.Finished;
@@ -523,11 +645,41 @@ namespace F1Racing.Race
         {
             if (Phase != RacePhase.Racing || e.Finished) return;
             float now = RaceTime;
-            e.LapTimes.Add(now - e.LapStartTime);
+            float lapTime = now - e.LapStartTime;
+            e.LapTimes.Add(lapTime);
             e.LapValid.Add(e.CurrentLapValid);
             e.LapStartTime = now;
-            _log.Event($"{e.Name} completed lap {e.Progress.Laps}: {RaceStandings.FormatTime(e.LapTimes[e.LapTimes.Count - 1])}" +
+            _log.Event($"{e.Name} completed lap {e.Progress.Laps}: {RaceStandings.FormatTime(lapTime)}" +
                        (e.CurrentLapValid ? "" : " (deleted: track limits)"));
+
+            // Designated player-lap boundary for O01 -> A02 -> A06 -> A10 -> A11 (locked in CompetitiveSeason, bounded in AdaptiveTraining).
+            if (e.IsHuman && _policy != null && _mpcPlanner != null)
+            {
+                bool standingStart = e.Progress.Laps <= 1;
+                bool hadIncident = !e.CurrentLapValid;
+                var lapSummary = new LapSummary
+                {
+                    ObservationId = $"human:{e.Progress.Laps}",
+                    TrackId = "MonzaScaled",
+                    SourceSession = SessionType.Race,
+                    LapIndex = e.Progress.Laps,
+                    RawLapTimeS = lapTime,
+                    ReferenceLapTimeS = 43.0f,
+                    Quality = ObservationQualityGate.ClassifyLap(e.CurrentLapValid, true, hadIncident, false, false, standingStart),
+                    StandingStart = standingStart,
+                    HadIncident = hadIncident,
+                    TrackLimitInvalid = !e.CurrentLapValid,
+                };
+                _qualityGate.TryAddLap(lapSummary);
+                _profileEstimator.IngestLap(lapSummary);
+                _policy.RecordPlayerLapCompleted(hadIncident);
+
+                CalibrationEvidence ev = CalibrationEvidenceResolver.Resolve("MonzaScaled", _qualityGate, _profileEstimator.Profile);
+                AdaptationProposal prop = _mpcPlanner.ProposeLiveStep(ev, _profileEstimator.Profile, _policy.Snapshot(), 43.0f, PaceChallengeBand.Matched, false, float.NaN, now);
+                ApprovedDifficultyConfig approved = _governor.Evaluate(prop, _policy.Snapshot(), now);
+                bool applied = _applier.TryApply(approved, _aiDrivers, now, out string applyStatus);
+                _log.Event($"adaptation boundary lap {e.Progress.Laps}: prop={prop.ProposedDifficulty:F3} ({prop.Source}) -> gov={approved.Outcome} ({approved.ReasonCode}) applied={applied} ({applyStatus})");
+            }
             e.CurrentLapValid = true;
 
             if (!FlagOut && e.Progress.Laps >= RaceSettings.Laps)

@@ -15,10 +15,10 @@
 
 | Tactical Variant | Clean Pass Rate | Clean Defense Rate | Contact Rate | Off-Track | Aborts | Safety Overrides | Latency p50 / p99 (ms) |
 |---|---|---|---|---|---|---|---|
-| Scripted | 37.4% | 37.6% | 6.57% | 13 | 0 | 501 | 0.001 / 0.002 |
-| NonInteractiveLookahead | 37.6% | 41.9% | 1.76% | 21 | 244 | 482 | 1.194 / 2.934 |
-| ActionConditionedTemplate | 31.5% | 54.7% | 2.04% | 20 | 197 | 420 | 2.795 / 5.379 |
-| ActionConditionedNeural | 32.8% | 63.0% | 1.76% | 21 | 209 | 407 | 2.941 / 5.736 |
+| Scripted | 37.4% | 37.6% | 6.57% | 13 | 0 | 501 | 0.001 / 0.003 |
+| NonInteractiveLookahead | 37.6% | 41.9% | 1.76% | 21 | 244 | 482 | 1.147 / 2.197 |
+| ActionConditionedTemplate | 31.5% | 54.7% | 2.04% | 20 | 197 | 420 | 3.552 / 8.834 |
+| ActionConditionedNeural | 32.6% | 59.6% | 1.76% | 21 | 211 | 401 | 5.498 / 12.044 |
 
 ## 3. Challenge Adaptation Comparison (Locked Tactical Driver `v1.2-acwm`, 3 Circuits × 6 Bot Families)
 
@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|
 | FixedDefault | 2.450 | 2.712 | 2.409 | 2.255 | 0 | 0 |
 | RuleBasedA08 | 2.065 | 2.712 | 2.028 | 1.525 | 0 | 0 |
-| PredictiveMPC | 1.730 | 2.712 | 1.431 | 1.127 | 0 | 0 |
+| PredictiveMPC | 1.593 | 2.712 | 1.122 | 1.019 | 0 | 0 |
 
 ### Mode: `AdaptiveTraining`
 
@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|---|
 | FixedDefault | 2.450 | 2.712 | 2.409 | 2.255 | 0 | 0 |
 | RuleBasedA08 | 1.911 | 2.531 | 1.844 | 1.421 | 518 | 0 |
-| PredictiveMPC | 1.609 | 2.506 | 1.340 | 1.055 | 524 | 0 |
+| PredictiveMPC | 1.480 | 2.485 | 1.062 | 0.960 | 515 | 0 |
 
 ## 4. Human Playtest & Consent Protocol (Separated from Simulation)
 

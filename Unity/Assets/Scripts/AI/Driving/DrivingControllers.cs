@@ -31,7 +31,7 @@ namespace F1Racing.AI.Driving
     /// </summary>
     public sealed class CornerMemory
     {
-        public const float MinScale = 0.6f;
+        public const float MinScale = 0.45f; // lowered so high-speed S-bends (Ascari) can trim cleanly even with stronger DRS vMax
         private const int ApproachBins = 8, PastBins = 2; // with 5 m bins: 40 m before to 10 m after the trouble spot
         private readonly float[] _scale;
         private readonly float _length;

@@ -7,8 +7,8 @@ matched tactical/adaptation evaluation without modifying Unity physics rules.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Dict, Sequence, Tuple
 import numpy as np
 
 RESPONSE_NAMES = ("HoldLine", "DefendInside", "LateBrake", "Switchback", "YieldBackOut")

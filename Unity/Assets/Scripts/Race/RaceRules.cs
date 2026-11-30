@@ -29,6 +29,17 @@ namespace F1Racing.Race
         public const float JumpStartM = 0.5f, JumpStartPenaltyS = 5f;
         public const float BlueFlagGapS = 1.0f;
         public const float YellowStoppedMs = 4f, YellowWarnAheadM = 250f;
+        // FIA ISC Appendix L Ch. IV §2: defending/weaving on a straight (max 1 defensive move) & moving under braking.
+        public const float WeavingThreatGapM = 35f;
+        public const float WeavingMinSwingM = 1.8f;
+        public const float WeavingStraightCurv = 0.004f;
+        public const float WeavingMinSpeedMs = 35f;
+        public const float WeavingPenaltyS = 5f;
+        public const float BrakingMoveThreatGapM = 25f;
+        public const float BrakingMoveMinBrake = 0.25f;
+        public const float BrakingMoveMinShiftM = 1.6f;
+        public const float BrakingMoveMinSpeedMs = 25f;
+        public const float MovingUnderBrakingPenaltyS = 5f;
         private static readonly int[] PointsTable = { 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
 
         /// <summary>Monza-style zones on the scaled track: the Serraglio run to Ascari, and the main straight.</summary>
@@ -38,9 +49,9 @@ namespace F1Racing.Race
             new DrsZone(5f, 113f, 470f),
         };
 
-        // Slipstream: a car up to 1 s behind another and within 2 m sideways of it gets less drag (F1CarController.slipstreamDragCut),
-        // full at 0 s and fading to none at 1 s. Off on lap 1 until 200 m past the start line. Provisional values.
-        public const float SlipstreamGapS = 1f, SlipstreamLateralM = 2f, SlipstreamOffAfterStartM = 200f;
+        // Slipstream: a car up to 1.2 s behind another and within 2.6 m sideways gets reduced drag (shared across human & AI).
+        // Off on lap 1 until 200 m past the start line so the packed grid launch stays orderly.
+        public const float SlipstreamGapS = 1.2f, SlipstreamLateralM = 2.6f, SlipstreamOffAfterStartM = 200f;
 
         /// <summary>0..1 tow from a car <paramref name="gapS"/> seconds ahead and <paramref name="lateralM"/> to the side.</summary>
         public static float SlipstreamFactor(float gapS, float lateralM) =>
@@ -55,12 +66,28 @@ namespace F1Racing.Race
         public static bool DrsEligible(int lap, float gapToCarAheadS) =>
             lap >= DrsFromLap && float.IsFinite(gapToCarAheadS) && gapToCarAheadS >= 0f && gapToCarAheadS < DrsGapS;
 
+        /// <summary>
+        /// Real FIA 1.0 s detection check using race progress so a detection line placed just before Start/Finish
+        /// (e.g. Monza Parabolica exit at 5 m before StartLine 170 m) properly arms DRS for the start of Lap 2!
+        /// </summary>
+        public static bool DrsEligibleForProgress(float raceProgressM, float lapLengthM, float gapToCarAheadS) =>
+            lapLengthM > 0f && raceProgressM >= lapLengthM * 0.75f
+            && float.IsFinite(gapToCarAheadS) && gapToCarAheadS >= 0f && gapToCarAheadS < DrsGapS;
+
         /// <summary>True when the car moved forward over <paramref name="markM"/> between two spline distances on a loop.</summary>
         public static bool Crossed(float prevM, float curM, float markM, float loopM)
         {
             float moved = Mathf.Repeat(curM - prevM, loopM);
             if (moved <= 0f || moved > loopM * 0.25f) return false; // standing still, reversing or a reset jump
             return Mathf.Repeat(markM - prevM, loopM) <= moved;
+        }
+
+        /// <summary>Fraction [0, 1] of the step from <paramref name="prevM"/> to <paramref name="curM"/> at which <paramref name="markM"/> was crossed.</summary>
+        public static float CrossingFraction(float prevM, float curM, float markM, float loopM)
+        {
+            float moved = Mathf.Repeat(curM - prevM, loopM);
+            if (moved <= 1e-4f) return 1f;
+            return Mathf.Clamp01(Mathf.Repeat(markM - prevM, loopM) / moved);
         }
 
         public static bool InZone(DrsZone z, float splineM, float loopM) =>
@@ -79,6 +106,108 @@ namespace F1Racing.Race
         {
             if (!_off && RaceRules.PastTrackLimit(lateralM, trackHalfWidthM)) return _off = true;
             if (_off && Mathf.Abs(lateralM) <= trackHalfWidthM) _off = false;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// FIA ISC Appendix L Ch. IV §2(b) monitor: "Defending &amp; Weaving on a Straight".
+    /// Tracks lateral direction changes relative to the racing line on a straight while a rival is within
+    /// <see cref="RaceRules.WeavingThreatGapM"/> behind. 1 defensive move is legal; 2+ direction reversals on the
+    /// same straight triggers a weaving infringement (once per straight).
+    /// </summary>
+    public struct StraightWeavingMonitor
+    {
+        private bool _active;
+        private float _anchorLat;
+        private int _lastDir;
+        private int _moves;
+        private bool _flaggedThisStraight;
+
+        public int MovesOnCurrentStraight => _active ? _moves : 0;
+
+        /// <summary>
+        /// Updates state for one step; returns true on the step an illegal 2nd direction change (weaving) occurs.
+        /// <paramref name="relLatM"/> is lateral offset from the racing line (or track centre).
+        /// </summary>
+        public bool Step(float relLatM, float curvature, float speedMs, bool hasCloseChaser)
+        {
+            bool onStraight = Mathf.Abs(curvature) < RaceRules.WeavingStraightCurv && speedMs >= RaceRules.WeavingMinSpeedMs;
+            if (!onStraight || !hasCloseChaser)
+            {
+                _active = false;
+                _lastDir = 0;
+                _moves = 0;
+                _flaggedThisStraight = false;
+                return false;
+            }
+            if (!_active)
+            {
+                _active = true;
+                _anchorLat = relLatM;
+                _lastDir = 0;
+                _moves = 0;
+                _flaggedThisStraight = false;
+                return false;
+            }
+
+            float delta = relLatM - _anchorLat;
+            if (Mathf.Abs(delta) >= RaceRules.WeavingMinSwingM)
+            {
+                int dir = delta > 0f ? 1 : -1;
+                if (dir != _lastDir)
+                {
+                    _moves++;
+                    _lastDir = dir;
+                    _anchorLat = relLatM;
+                    if (_moves >= 2 && !_flaggedThisStraight)
+                    {
+                        _flaggedThisStraight = true;
+                        return true;
+                    }
+                }
+                else
+                {
+                    // Continuing in the same direction updates the anchor extreme.
+                    _anchorLat = relLatM;
+                }
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// FIA ISC Appendix L Ch. IV §2(d)/(e) monitor: "Moving Under Braking".
+    /// Flags a car that shifts laterally by at least <see cref="RaceRules.BrakingMoveMinShiftM"/> relative to the
+    /// racing line while actively braking with a rival close behind/alongside (once per braking zone).
+    /// </summary>
+    public struct MovingUnderBrakingMonitor
+    {
+        private bool _braking;
+        private float _startRelLat;
+        private bool _flaggedThisZone;
+
+        public bool Step(float relLatM, float brakeInput, float speedMs, bool hasCloseRival)
+        {
+            bool activeBrake = brakeInput >= RaceRules.BrakingMoveMinBrake && speedMs >= RaceRules.BrakingMoveMinSpeedMs && hasCloseRival;
+            if (!activeBrake)
+            {
+                _braking = false;
+                _flaggedThisZone = false;
+                return false;
+            }
+            if (!_braking)
+            {
+                _braking = true;
+                _startRelLat = relLatM;
+                _flaggedThisZone = false;
+                return false;
+            }
+            if (!_flaggedThisZone && Mathf.Abs(relLatM - _startRelLat) >= RaceRules.BrakingMoveMinShiftM)
+            {
+                _flaggedThisZone = true;
+                return true;
+            }
             return false;
         }
     }

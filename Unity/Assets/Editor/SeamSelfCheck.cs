@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using F1Racing.AI.Adaptation;
 using F1Racing.AI.Driving;
+using F1Racing.AI.Models;
+using F1Racing.Policy;
 using F1Racing.Race;
 using F1Racing.Track;
 using F1Racing.Vehicle;
@@ -136,6 +139,10 @@ public static class SeamSelfCheck
 
         CheckRacingLine();
         CheckTactics();
+        CheckActionConditionedTacticsAndStyle();
+        CheckPolicyAndAdaptationPipeline();
+        CheckNeuralModelsAndParity();
+        CheckF1Roster();
         CheckSpeedCap();
         CheckCarPhysics();
         CheckRules();
@@ -147,7 +154,7 @@ public static class SeamSelfCheck
               && corners.Scale[51] == 1f && corners.Scale[63] == 1f, "corner memory lowers the corner and its approach only");
         for (int i = 0; i < 20; i++) corners.Learn(300f, 0.05f);
         Check(Mathf.Approximately(corners.Scale[60], CornerMemory.MinScale) && !corners.Learn(300f, 0.05f), "corner memory stops at its floor");
-        for (int i = 0; i < 50; i++) corners.Recover(0.01f);
+        for (int i = 0; i < 65; i++) corners.Recover(0.01f);
         Check(corners.Scale[60] == 1f && !corners.Recover(0.01f), "learning recovers lap by lap back to the plan, then stops");
         Check(PathFollower.SteerDemand(new Vector3(8f, 0f, 4f), 3f, 5f) > 1f, "a target beyond full lock reports steer demand above 1 (understeer)");
 
@@ -183,6 +190,16 @@ public static class SeamSelfCheck
         Check(preload.Scale[60] == caps.Scale[60] && preload.Scale[51] == 1f, "caps learned in an earlier race load into a new driver");
         float[] med = TrackLearning.Median(new[] { (IReadOnlyList<float>)new[] { 0.7f, 1f, 0.8f }, new[] { 0.8f, 1f, 1f }, new[] { 0.6f, 0.9f, 1f } });
         Check(med[0] == 0.7f && med[1] == 1f && med[2] == 1f, "saved caps are the per-point median over drivers");
+
+        // Unified convex collision hull + impact stabilizer checks (shared physics for human & AI).
+        Mesh hull = F1CarController.BuildChamferedCarHullMesh();
+        Check(hull != null && hull.vertexCount == 20 && hull.triangles.Length == 108 && hull.bounds.min.y >= 0.15f && hull.bounds.size.x > 1.8f && hull.bounds.size.z > 4.5f,
+              "Unified collision hull is a closed convex vertical-walled prism above road clearance");
+        Vector3 hitVel = new Vector3(40f, 12f, 0f);
+        Vector3 hitAng = new Vector3(4f, 8f, -5f);
+        F1CarController.StabilizeCollisionVelocities(ref hitVel, ref hitAng, sustainedContact: false);
+        Check(hitVel.y <= 1.01f && Mathf.Abs(hitAng.y) <= 2.81f && Mathf.Abs(hitAng.x) < 1f && Mathf.Abs(hitAng.z) < 1.1f,
+              "Collision stabilizer clamps vertical launch and pitch/roll/yaw spikes");
 
         // Best lap: deleted laps never count as best, but are shown when there is no valid lap.
         var entry = new F1Racing.Race.RaceEntry();
@@ -297,6 +314,319 @@ public static class SeamSelfCheck
         Check(new LookaheadTacticalDriver(id).Decide(calm).Maneuver == Maneuver.HoldLine, "no threat behind: no defence");
     }
 
+    /// <summary>Phase 2-3 checks: multi-branch action-conditioned world model, constraints, fallback, and style-driven hairpin duel flip.</summary>
+    private static void CheckActionConditionedTacticsAndStyle()
+    {
+        // Hairpin corner dynamics: apex around splineM = 200m (slow ~22 m/s), straight entry 62 m/s, exit 260m.
+        // Inside lane (+1 right) has tighter radius (slightly slower apex/exit) but shorter arc (stretch 0.90).
+        // Racing line (0) has higher apex/exit speed (stretch 1.00).
+        ActionConditionedWorldModel.RolloutDynamics HairpinDyn() => new ActionConditionedWorldModel.RolloutDynamics
+        {
+            SelfPlanSpeed = (side, late, d) =>
+            {
+                float distToApex = Mathf.Abs(d - 200f);
+                float baseApex = side > 0f ? 23.0f : side < 0f ? 23.8f : 25.5f;
+                float cornerV = distToApex < 45f ? baseApex + (distToApex / 45f) * 20f : 64f;
+                return late && d < 205f ? cornerV * 1.13f : cornerV;
+            },
+            OpponentPlanSpeed = (side, late, d) =>
+            {
+                float distToApex = Mathf.Abs(d - 200f);
+                float baseApex = side > 0f ? 23.2f : side < 0f ? 24.0f : 25.6f;
+                float cornerV = distToApex < 45f ? baseApex + (distToApex / 45f) * 20f : 65f;
+                return late && d < 205f ? cornerV * 1.13f : cornerV;
+            },
+            AccelAt = (v, drag) => Mathf.Max(2f, 11f - 0.08f * v),
+            LaneStretch = (side, d) => (d >= 180f && d <= 220f) ? (side > 0f ? 0.93f : side < 0f ? 1.07f : 1.00f) : 1.00f,
+            RacingLineOffset = d => 0f,
+        };
+
+        DuelSnapshot HairpinDefendSnap(string oppId) => new DuelSnapshot
+        {
+            TimestampS = 30f, SelfId = "AI_Lead", OpponentId = oppId, OpponentIsAhead = false,
+            Lap = 2, SplineM = 115f, LoopM = 2500f, TrackHalfWidthM = 9f, Curvature = 0.015f,
+            SelfSpeedMs = 60f, SelfLateralM = 0f, SelfSide = 0f, SelfBrakeDecelMs2 = 26f, SelfDragScale = 1f,
+            HasOpponent = true, GapM = -9f, OpponentSpeedMs = 63f, OpponentLateralM = 0f, OpponentSide = 0f,
+            ClosingSpeedMs = 3f, HasOverlap = false,
+            LeftFree = true, LineFree = true, RightFree = true, LeftClear = true, LineClear = true, RightClear = true,
+            LineMergeFree = true, CornerSide = 1f, BrakeInM = 50f, CornerExitM = 275f,
+        };
+
+        var dyn = HairpinDyn();
+        var templateModel = new TemplateTacticalResponseModel();
+
+        // Phase 2: HoldLine vs DefendInside rollouts must produce meaningfully different branch forecasts.
+        var holdCand = new ManeuverCandidate { Maneuver = Maneuver.HoldLine, TargetSide = 0f, PaceScale = 1f, HorizonM = 275f };
+        var defCand = new ManeuverCandidate { Maneuver = Maneuver.DefendInside, TargetSide = 1f, PaceScale = 1f, HorizonM = 275f };
+        var neutral = OpponentStyleEstimate.Neutral("rival");
+        CandidateForecast fHold = ActionConditionedWorldModel.Predict(HairpinDefendSnap("rival"), neutral, holdCand, dyn, templateModel);
+        CandidateForecast fDef = ActionConditionedWorldModel.Predict(HairpinDefendSnap("rival"), neutral, defCand, dyn, templateModel);
+        Check(fHold.Feasible && fDef.Feasible && fHold.Branches.Count >= 3 && fDef.Branches.Count >= 3,
+              "Phase 2: action-conditioned world model rolls out multiple weighted opponent-response branches");
+        Check(Mathf.Abs(fHold.ExpectedMarginS - fDef.ExpectedMarginS) > 0.01f,
+              $"Phase 2: HoldLine ({fHold.ExpectedMarginS:+0.00}s) and DefendInside ({fDef.ExpectedMarginS:+0.00}s) forecasts differ meaningfully");
+
+        // Phase 2: Invalid moves rejected (no abort path for late inside lunge, track crossing, missing dynamics fallback).
+        DuelSnapshot attackSnap = HairpinDefendSnap("target");
+        attackSnap.OpponentIsAhead = true;
+        attackSnap.GapM = 22f;
+        attackSnap.SelfSpeedMs = 82f;
+        attackSnap.OpponentSpeedMs = 42f; // closing 40 m/s -> stop dist ~38m > 17m -> no abort path!
+        attackSnap.ClosingSpeedMs = 40f;
+        var lateInside = new ManeuverCandidate { Maneuver = Maneuver.AttackInside, TargetSide = 1f, LateBraking = true, PaceScale = 1f, HorizonM = 275f };
+        CandidateForecast fUnsafe = ActionConditionedWorldModel.Predict(attackSnap, neutral, lateInside, dyn, templateModel);
+        Check(!fUnsafe.Feasible && fUnsafe.RejectReason == "no feasible abort path",
+              $"Phase 2: late inside attack without feasible abort path is rejected (got {fUnsafe.RejectReason})");
+
+        // Missing dynamics -> safe fallback (never crashes or blocks safe driving).
+        var driver = new ActionConditionedTacticalDriver(new OpponentIdentity("fb", 0f, 0.5f, Color.white, 0.5f, 0.5f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        ManeuverPlan fbPlan = driver.Decide(HairpinDefendSnap("rival"), neutral, default);
+        Check(fbPlan != null && fbPlan.UsedFallback, "Phase 2: missing forecast dynamics gracefully activates safe fallback");
+
+        // Multi-car traffic -> conservative fallback (does not pretend duel model covers whole field).
+        DuelSnapshot trafficSnap = HairpinDefendSnap("rival");
+        trafficSnap.NearbyTrafficCount = 3;
+        ManeuverPlan trafficPlan = driver.Decide(trafficSnap, neutral, dyn);
+        Check(trafficPlan.UsedFallback && trafficPlan.Maneuver == Maneuver.HoldLine, "Phase 2: multi-car traffic triggers conservative policy");
+
+        // Straight-line DRS/slipstream overtaking check: car closing with DRS on a straight (even with T1 180 m ahead) must choose PassStraight over HoldLine!
+        var straightSnap = new DuelSnapshot
+        {
+            TimestampS = 40f, SelfId = "Max Verstappen", OpponentId = "Lando Norris", OpponentIsAhead = true,
+            Lap = 2, SplineM = 200f, LoopM = 2500f, TrackHalfWidthM = 9f, Curvature = 0f,
+            SelfSpeedMs = 80f, SelfLateralM = 0f, SelfSide = 0f, SelfBrakeDecelMs2 = 27f, SelfDragScale = 0.62f, // DRS open!
+            HasOpponent = true, GapM = 18f, OpponentSpeedMs = 78f, OpponentLateralM = 0f, OpponentSide = 0f,
+            ClosingSpeedMs = 2f, HasOverlap = false,
+            LeftFree = true, LineFree = false, RightFree = true, LeftClear = true, LineClear = false, RightClear = true,
+            LineMergeFree = false, CornerSide = 1f, BrakeInM = 180f, CornerExitM = 580f,
+        };
+        var straightDyn = new ActionConditionedWorldModel.RolloutDynamics
+        {
+            SelfPlanSpeed = (side, late, d) => 110f,
+            OpponentPlanSpeed = (side, late, d) => 110f,
+            AccelAt = (v, drag) => Mathf.Max(0.5f, (750000f / Mathf.Max(10f, v) - 0.5f * 1.225f * 1.4f * drag * v * v) / 800f),
+            OpponentDragScale = 1f,
+            LaneStretch = (side, d) => 1f,
+            RacingLineOffset = d => 0f,
+        };
+        var straightDriver = new ActionConditionedTacticalDriver(new OpponentIdentity("Max", 0.08f, 0.9f, Color.blue, 0.95f, 0.9f, 0.35f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        ManeuverPlan straightPlan = straightDriver.Decide(straightSnap, neutral, straightDyn);
+        Check(straightPlan.Started && straightPlan.Maneuver == Maneuver.PassStraight && straightPlan.TargetSide != 0f,
+              $"DRS straight-line check: car with DRS behind slower rival must pull out for PassStraight (got {straightPlan.Maneuver}, side={straightPlan.TargetSide}, reason={straightPlan.Reason})");
+
+        // FIA F1 Rule checks: Defending & Weaving on a Straight (max 1 defensive move) + Moving Under Braking.
+        var weaveMon = new StraightWeavingMonitor();
+        Check(!weaveMon.Step(0f, 0f, 75f, true), "FIA weaving: baseline on straight is legal");
+        Check(!weaveMon.Step(2.5f, 0f, 75f, true), "FIA weaving: 1st defensive move off line is legal");
+        Check(weaveMon.Step(0f, 0f, 75f, true), "FIA weaving: 2nd direction change (weaving back) on straight triggers infringement");
+        Check(!weaveMon.Step(-2.5f, 0f, 75f, true), "FIA weaving: flagged at most once per straight");
+        Check(!weaveMon.Step(0f, 0.02f, 45f, true), "FIA weaving: resets cleanly in corner");
+
+        var brakeMon = new MovingUnderBrakingMonitor();
+        Check(!brakeMon.Step(0f, 0.7f, 65f, true), "FIA braking move: starting braking on line is legal");
+        Check(!brakeMon.Step(0.6f, 0.7f, 55f, true), "FIA braking move: minor drift (< 1.6 m) is legal");
+        Check(brakeMon.Step(2.0f, 0.7f, 45f, true), "FIA braking move: >= 1.6 m lateral shift under braking with rival close triggers infringement");
+
+        DuelSnapshot brakingSnap = HairpinDefendSnap("rival");
+        brakingSnap.InBrakingZone = true;
+        var brakeDriver = new ActionConditionedTacticalDriver(new OpponentIdentity("Def", 0f, 0.8f, Color.white, 0.8f, 0.95f, 0.2f), TacticalVariant.ActionConditionedTemplate, templateModel);
+        ManeuverPlan brakePlan = brakeDriver.Decide(brakingSnap, neutral, dyn);
+        Check(brakePlan.Maneuver == Maneuver.HoldLine && Mathf.Approximately(brakePlan.TargetSide, brakingSnap.SelfSide),
+              $"FIA moving under braking: AI must hold line in braking zone (got {brakePlan.Maneuver}, side={brakePlan.TargetSide})");
+
+        DuelSnapshot secondMoveSnap = HairpinDefendSnap("rival");
+        secondMoveSnap.DefensiveMovesOnStraight = 1;
+        CandidateForecast secondMoveFc = ActionConditionedWorldModel.Predict(secondMoveSnap, neutral, new ManeuverCandidate
+        {
+            Maneuver = Maneuver.DefendInside, TargetSide = 1f, PaceScale = 1f, HorizonM = secondMoveSnap.CornerExitM
+        }, dyn, templateModel);
+        Check(!secondMoveFc.Feasible && secondMoveFc.RejectReason.Contains("one defensive move"),
+              $"FIA one-move rule: 2nd defensive move on same straight must be rejected (got feasible={secondMoveFc.Feasible}, reason={secondMoveFc.RejectReason})");
+
+        // Phase 3 / First Demo Acceptance Check:
+        // IDENTICAL hairpin starting gap, difficulty, and geometry produce DIFFERENT defensible decisions
+        // against a LateBraker observed history vs a SwitchbackProne observed history — driven by forecasted outcomes!
+        var styleEst = new PlayerStyleEstimator();
+        styleEst.SeedHistory("LateBrakerBot", false, new[]
+        {
+            OpponentResponse.LateBrake, OpponentResponse.LateBrake, OpponentResponse.LateBrake,
+            OpponentResponse.LateBrake, OpponentResponse.LateBrake, OpponentResponse.LateBrake
+        });
+        styleEst.SeedHistory("SwitchbackBot", false, new[]
+        {
+            OpponentResponse.Switchback, OpponentResponse.Switchback, OpponentResponse.Switchback,
+            OpponentResponse.Switchback, OpponentResponse.Switchback, OpponentResponse.Switchback
+        });
+        OpponentStyleEstimate lateStyle = styleEst.Estimate("LateBrakerBot", false);
+        OpponentStyleEstimate switchStyle = styleEst.Estimate("SwitchbackBot", false);
+        Check(!lateStyle.IsNeutralPrior && lateStyle.PLateBrake > 0.5f && switchStyle.PSwitchback > 0.5f,
+              "Phase 3: PlayerStyleEstimator updates posterior from completed observed encounters");
+
+        var defenderId = new OpponentIdentity("Defender", 0f, 0.5f, Color.white, 0.5f, 0.7f, 0.1f);
+        var vsLate = new ActionConditionedTacticalDriver(defenderId, TacticalVariant.ActionConditionedTemplate, templateModel)
+            .Decide(HairpinDefendSnap("LateBrakerBot"), lateStyle, dyn);
+        var vsSwitch = new ActionConditionedTacticalDriver(defenderId, TacticalVariant.ActionConditionedTemplate, templateModel)
+            .Decide(HairpinDefendSnap("SwitchbackBot"), switchStyle, dyn);
+        Check(vsLate.Maneuver == Maneuver.DefendInside && vsSwitch.Maneuver == Maneuver.HoldLine,
+              $"Phase 3 demo check (template): identical hairpin defends against LateBraker ({vsLate.Maneuver}: {vsLate.Reason}) and holds line against SwitchbackProne ({vsSwitch.Maneuver}: {vsSwitch.Reason})");
+
+        ModelRegistry.Reload();
+        if (ModelRegistry.TacticalResponseEnsemble != null)
+        {
+            var neuralModel = new NeuralTacticalResponseModel(ModelRegistry.TacticalResponseEnsemble);
+            var nLate = new ActionConditionedTacticalDriver(defenderId, TacticalVariant.ActionConditionedNeural, neuralModel)
+                .Decide(HairpinDefendSnap("LateBrakerBot"), lateStyle, dyn);
+            var nSwitch = new ActionConditionedTacticalDriver(defenderId, TacticalVariant.ActionConditionedNeural, neuralModel)
+                .Decide(HairpinDefendSnap("SwitchbackBot"), switchStyle, dyn);
+            Check(nLate.UsedNeuralModel && nSwitch.UsedNeuralModel, "Phase 4: neural tactical model executed in-domain without fallback");
+            Check(nLate.Maneuver == Maneuver.DefendInside && nSwitch.Maneuver == Maneuver.HoldLine,
+                  $"Phase 4 demo check (neural): identical hairpin defends against LateBraker ({nLate.Maneuver}: {nLate.Reason}) and holds line against SwitchbackProne ({nSwitch.Maneuver}: {nSwitch.Reason})");
+        }
+    }
+
+    /// <summary>Phase 5-6 checks: skippable practice, sector deduplication, competitive lock, qualifying review, M02/M03, MPC, and personalization.</summary>
+    private static void CheckPolicyAndAdaptationPipeline()
+    {
+        // 1. All-practice-skipped + idempotent skip tokens + PreQualifyingReview + Competitive Lock + Qualifying Review.
+        var wk = new WeekendSessionController("W01", "MonzaScaled", 43.0f, ChallengeMode.CompetitiveSeason);
+        Check(wk.SkipCurrentPractice("tok-fp1") && !wk.SkipCurrentPractice("tok-fp1"), "idempotent skip token cannot advance twice");
+        Check(wk.GetRecord(SessionType.FP1).Status == SessionStatus.Skipped && wk.Stage == WeekendStage.FP2Menu, "skip FP1 opens FP2");
+        Check(wk.SkipRemainingPractice(false, "tok-skip-all") && wk.Stage == WeekendStage.PreQualifyingReview, "skip remaining practice opens PreQualifyingReview");
+        Check(wk.GetRecord(SessionType.FP2).Status == SessionStatus.Skipped && wk.GetRecord(SessionType.FP3).Status == SessionStatus.Skipped, "FP2 & FP3 marked Skipped");
+        Check(wk.LastEvidence.ColdStart && wk.LastEvidence.Source == EvidenceSourceKind.ManualOrDefaultColdStart, "all practice skipped yields valid cold-start fallback");
+
+        Check(wk.ConfirmDifficultyAndBeginQualifying(0.70f, null, 10f) && wk.Policy.CompetitiveLockActive, "confirmation locks competitive difficulty");
+        // Strong qualifying performance updates single-lap profile but NEVER writes race difficulty!
+        var fastQuali = new LapSummary
+        {
+            ObservationId = "q1", TrackId = "MonzaScaled", SourceSession = SessionType.Qualifying, LapIndex = 1,
+            RawLapTimeS = 39.5f, ReferenceLapTimeS = 43.0f, Quality = ObservationQuality.Clean
+        };
+        QualifyingReviewResult qr = wk.CompleteQualifying(fastQuali, 43.5f);
+        Check(qr.ObservationAccepted && qr.PracticeQualifyingMismatch && qr.LockPreserved && Mathf.Approximately(wk.Policy.AcceptedDifficulty, 0.70f),
+              "strong qualifying flags mismatch and updates single-lap profile while preserving competitive lock");
+
+        Check(wk.BeginRace(5), "race starts after qualifying review");
+        // Attempt to change difficulty during locked competitive race -> MUST be held/rejected by both Governor and Applier!
+        var lockedProposal = new AdaptationProposal
+        {
+            ProposalId = "P-LOCK", SessionId = wk.Policy.SessionId, PolicyVersion = wk.Policy.PolicyVersion,
+            CurrentDifficulty = 0.70f, ProposedDifficulty = 0.85f, EffectiveEvidenceCount = 5f, Uncertainty = 0.02f,
+            CalibrationSupported = true, IsPlayerLapBoundary = true, ExpiryTimeS = 100f, Source = "MPCChallengePlanner"
+        };
+        ApprovedDifficultyConfig lockedEval = wk.Governor.Evaluate(lockedProposal, wk.Policy.Snapshot(), 20f);
+        Check(lockedEval.Outcome == GovernorOutcome.Held && lockedEval.ReasonCode == FairnessReasonCodes.LockedCompetitiveSession,
+              "FairnessGovernor holds proposals during locked competitive race");
+        Check(!wk.Applier.TryApply(lockedEval, null, 20f, out _), "DifficultyConfigApplier refuses locked race writes");
+
+        // 2. Partial practice + sector deduplication + no fabricated incomplete laps.
+        var gate = new ObservationQualityGate();
+        var s1 = new SectorSummary { ObservationId = "s1", TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = 1, SectorIndex = 0, RawTimeS = 14f, ReferenceSectorTimeS = 14.3f, Quality = ObservationQuality.Clean };
+        Check(gate.TryAddSector(s1) && !gate.TryAddSector(s1) && gate.StandaloneSectors.Count == 1, "sector added once");
+        var lap1 = new LapSummary { ObservationId = "l1", TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = 1, RawLapTimeS = 42.5f, ReferenceLapTimeS = 43.0f, Quality = ObservationQuality.Clean };
+        Check(gate.TryAddLap(lap1) && gate.StandaloneSectors.Count == 0 && gate.Laps.Count == 1, "completed lap deduplicates its sectors");
+        var incomplete = new LapSummary { ObservationId = "l2", TrackId = "MonzaScaled", SourceSession = SessionType.FP1, LapIndex = 2, RawLapTimeS = 15f, ReferenceLapTimeS = 43.0f, Quality = ObservationQuality.Incomplete };
+        Check(!gate.TryAddLap(incomplete) && gate.Laps.Count == 1, "incomplete lap is never fabricated into a full lap");
+
+        // 3. AdaptiveTraining mode: stale policy version rejected, incident hold enforced, live step clamped to <= 0.02, closing-race freeze enforced.
+        var trainPolicy = new ChallengePolicyService();
+        trainPolicy.ConfigureMode(ChallengeMode.AdaptiveTraining);
+        trainPolicy.ConfirmAndLockPreQualifying(0.50f);
+        trainPolicy.BeginSession(SessionType.Race, "T-Race", 6);
+        var gov = new FairnessGovernor();
+        var app = new DifficultyConfigApplier(trainPolicy);
+
+        // Stale policy version rejected
+        var stale = new AdaptationProposal { ProposalId = "stale", SessionId = "T-Race", PolicyVersion = trainPolicy.PolicyVersion - 1, ProposedDifficulty = 0.52f, EffectiveEvidenceCount = 4f, Uncertainty = 0.03f, CalibrationSupported = true, IsPlayerLapBoundary = true, ExpiryTimeS = 100f };
+        Check(gov.Evaluate(stale, trainPolicy.Snapshot(), 10f).ReasonCode == FairnessReasonCodes.StalePolicyVersion, "stale policy version rejected");
+
+        // Spin/incident hold blocks adjustment until clean lap
+        trainPolicy.RecordPlayerLapCompleted(true);
+        var afterSpin = new AdaptationProposal { ProposalId = "spin", SessionId = "T-Race", PolicyVersion = trainPolicy.PolicyVersion, ProposedDifficulty = 0.48f, EffectiveEvidenceCount = 4f, Uncertainty = 0.03f, CalibrationSupported = true, IsPlayerLapBoundary = true, ExpiryTimeS = 100f };
+        Check(gov.Evaluate(afterSpin, trainPolicy.Snapshot(), 15f).ReasonCode == FairnessReasonCodes.RecentIncident, "spin protection holds difficulty until a clean lap");
+
+        // Subsequent clean lap -> oversized +0.10 jump clamped safely to +0.02
+        trainPolicy.RecordPlayerLapCompleted(false);
+        var bigStep = new AdaptationProposal { ProposalId = "big", SessionId = "T-Race", PolicyVersion = trainPolicy.PolicyVersion, ProposedDifficulty = 0.60f, EffectiveEvidenceCount = 4f, Uncertainty = 0.03f, CalibrationSupported = true, IsPlayerLapBoundary = true, ExpiryTimeS = 100f };
+        ApprovedDifficultyConfig clamped = gov.Evaluate(bigStep, trainPolicy.Snapshot(), 20f);
+        Check(clamped.Outcome == GovernorOutcome.ClampedAndApproved && Mathf.Approximately(clamped.ApprovedDifficulty, 0.52f), "oversized live step clamped to 0.02");
+        Check(app.TryApply(clamped, null, 20f, out _) && Mathf.Approximately(trainPolicy.AcceptedDifficulty, 0.52f), "approved live step applied");
+
+        // Cooldown active immediately on next lap
+        trainPolicy.RecordPlayerLapCompleted(false);
+        Check(gov.Evaluate(bigStep, trainPolicy.Snapshot(), 25f).ReasonCode == FairnessReasonCodes.CooldownActive, "2-lap cooldown enforced");
+
+        // 4. M03 AnalyticalTransitionModel never increments real evidence on imagined rollouts + Phase 6 personalization shrinkage.
+        var est = new PlayerProfileEstimator();
+        est.IngestLap(lap1);
+        est.UpdatePersonalizationCorrection("MonzaScaled", 41.5f, 43.0f);
+        Check(est.Profile.GetTrackCorrectionS("MonzaScaled") < 0f && Mathf.Abs(est.Profile.GetTrackCorrectionS("MonzaScaled")) < 1.5f,
+              "Phase 6 runtime personalization applies bounded shrunk additive correction");
+
+        var m02 = new CalibratedAIPaceModel(null);
+        var fState = MPCChallengePlanner.BuildForecastState("MonzaScaled", 43.0f, est.Profile, CalibrationEvidenceResolver.Resolve("MonzaScaled", gate, est.Profile), false, false, 3, 1.0f);
+        AnalyticalTransitionModel.StepOutput stepOut = AnalyticalTransitionModel.Step(fState, 0.6f, null, m02);
+        Check(Mathf.Approximately(stepOut.NextState.RealEvidenceCount, fState.RealEvidenceCount) && stepOut.NextState.RecentPredictedMask[0] == 1f && stepOut.NextState.RecentRealMask[0] == 0f,
+              "M03 rollout marks predicted mask and never increments real evidence count");
+    }
+
+    /// <summary>Phase 4-5 T07 parity check: verifies loaded neural manifests (when present in StreamingAssets/AIModels) match Python/ONNX outputs.</summary>
+    private static void CheckNeuralModelsAndParity()
+    {
+        ModelRegistry.Reload();
+        // Verify graceful fallback when a neural model receives NaN
+        var neuralResp = new NeuralTacticalResponseModel(ModelRegistry.TacticalResponseEnsemble);
+        var probs = new float[OpponentStyleEstimate.ResponseCount];
+        var badSnap = new DuelSnapshot { HasOpponent = true, SelfSpeedMs = float.NaN, GapM = 10f };
+        neuralResp.Predict(badSnap, OpponentStyleEstimate.Neutral(), new ManeuverCandidate { Maneuver = Maneuver.HoldLine }, probs, out bool sup);
+        Check(!sup && float.IsFinite(probs[0]), "NeuralTacticalResponseModel rejects NaN inputs and falls back safely");
+
+        string tacPath = System.IO.Path.Combine(ModelRegistry.ModelsDirectory, ModelRegistry.TacticalResponseFile);
+        if (System.IO.File.Exists(tacPath))
+        {
+            ModelManifest m = ModelRegistry.LoadManifest(tacPath);
+            bool ok = ModelRegistry.VerifyParity(m, true, 1e-4f, out float err, out string summary);
+            Check(ok, $"T07 tactical response parity FAILED: {summary} (maxErr={err})");
+            Debug.Log("[SeamSelfCheck] T07 parity OK: " + summary);
+        }
+
+        string m01Path = System.IO.Path.Combine(ModelRegistry.ModelsDirectory, ModelRegistry.PaceEnsembleFile);
+        if (System.IO.File.Exists(m01Path))
+        {
+            ModelManifest m = ModelRegistry.LoadManifest(m01Path);
+            bool ok = ModelRegistry.VerifyParity(m, false, 1e-4f, out float err, out string summary);
+            Check(ok, $"T07 M01 pace ensemble parity FAILED: {summary} (maxErr={err})");
+            Debug.Log("[SeamSelfCheck] T07 parity OK: " + summary);
+        }
+    }
+
+    /// <summary>Verifies the 2026 F1 22-driver / 11-team roster: unique numbers, unique 3-letter codes, valid teams &amp; style traits.</summary>
+    private static void CheckF1Roster()
+    {
+        var probe = new GameObject("SeamSelfCheck_F1Roster").AddComponent<F1Racing.AI.AIGrid>();
+        OpponentIdentity[] grid = probe.identities;
+        Object.DestroyImmediate(probe.gameObject);
+
+        Check(grid != null && grid.Length == 22, $"2026 F1 grid must have 22 drivers (got {grid?.Length ?? 0})");
+        var nums = new HashSet<int>();
+        var codes = new HashSet<string>();
+        var teams = new Dictionary<string, int>();
+        foreach (OpponentIdentity d in grid)
+        {
+            Check(!string.IsNullOrWhiteSpace(d.driverName), "driver name must be set");
+            Check(d.driverNumber > 0 && nums.Add(d.driverNumber), $"unique positive driver number for {d.driverName} (#{d.driverNumber})");
+            Check(!string.IsNullOrWhiteSpace(d.shortCode) && d.shortCode.Length == 3 && codes.Add(d.shortCode), $"unique 3-letter code for {d.driverName} ({d.shortCode})");
+            Check(!string.IsNullOrWhiteSpace(d.teamName), $"team name must be set for {d.driverName}");
+            teams[d.teamName] = teams.TryGetValue(d.teamName, out int c) ? c + 1 : 1;
+            Check(d.aggression >= 0f && d.aggression <= 1f && d.lateBraking >= 0f && d.lateBraking <= 1f
+                  && d.defending >= 0f && d.defending <= 1f && d.patience >= 0f && d.patience <= 1f,
+                  $"style traits in [0,1] for {d.driverName}");
+        }
+        Check(teams.Count == 11, $"2026 F1 grid must have 11 teams (got {teams.Count})");
+        foreach (var kv in teams)
+            Check(kv.Value == 2, $"team {kv.Key} must have exactly 2 drivers (got {kv.Value})");
+    }
+
     private static void CheckSpeedCap()
     {
         const float length = 200f;
@@ -348,6 +678,10 @@ public static class SeamSelfCheck
         Check(!RaceRules.DrsEligible(1, 0.3f), "no DRS on lap 1");
         Check(RaceRules.DrsEligible(2, 0.9f) && !RaceRules.DrsEligible(2, 1.1f), "DRS when under 1.0 s behind at detection");
         Check(!RaceRules.DrsEligible(3, float.PositiveInfinity) && !RaceRules.DrsEligible(3, float.NaN), "no car ahead: no DRS");
+        // Parabolica exit detection (5 m, before StartLine 170 m): arms DRS entering Lap 2 (~2310 m progress), NOT on Lap 1 start (~100 m).
+        Check(!RaceRules.DrsEligibleForProgress(100f, 2484f, 0.5f) && RaceRules.DrsEligibleForProgress(2310f, 2484f, 0.5f)
+              && !RaceRules.DrsEligibleForProgress(2310f, 2484f, 1.2f), "progress-based DRS arms entering Lap 2 under 1.0 s");
+        Check(Mathf.Abs(RaceRules.CrossingFraction(1330f, 1346f, 1338f, 2484f) - 0.5f) < 1e-4f, "sub-frame detection crossing fraction");
         Check(RaceRules.Crossed(1330f, 1345f, 1338f, 2484f) && !RaceRules.Crossed(1340f, 1345f, 1338f, 2484f), "detection line crossing");
         Check(RaceRules.Crossed(2480f, 10f, 5f, 2484f), "detection line crossing over the lap wrap");
         Check(!RaceRules.Crossed(1345f, 1330f, 1338f, 2484f) && !RaceRules.Crossed(100f, 1500f, 1338f, 2484f), "reversing or a reset jump is not a crossing");
@@ -356,9 +690,9 @@ public static class SeamSelfCheck
 
         Check(RaceRules.PointsFor(1) == 25 && RaceRules.PointsFor(10) == 1 && RaceRules.PointsFor(11) == 0 && RaceRules.PointsFor(0) == 0, "points table");
         Check(RaceRules.JumpStartM > 0f && RaceRules.JumpStartM < 1f, "jump start threshold is under a metre");
-        Check(Mathf.Approximately(RaceRules.SlipstreamFactor(0.25f, 0.5f), 0.75f) && RaceRules.SlipstreamFactor(1.2f, 0f) == 0f
-              && RaceRules.SlipstreamFactor(0.3f, 3f) == 0f && RaceRules.SlipstreamFactor(float.PositiveInfinity, 0f) == 0f,
-              "slipstream: full right behind, none beyond 1 s or 2 m to the side");
+        Check(Mathf.Approximately(RaceRules.SlipstreamFactor(0.3f, 0.5f), 0.75f) && RaceRules.SlipstreamFactor(1.4f, 0f) == 0f
+              && RaceRules.SlipstreamFactor(0.3f, 3.2f) == 0f && RaceRules.SlipstreamFactor(float.PositiveInfinity, 0f) == 0f,
+              "slipstream: strong right behind, none beyond 1.2 s or 2.6 m to the side");
     }
 
     /// <summary>The scene's track: Monza-sized, no corner tighter than the half-width, sections far enough apart for the run-off.</summary>

@@ -1,79 +1,79 @@
 {
   "schema_version": 1,
-  "generated_utc": "2026-11-28T10:31:41Z",
+  "generated_utc": "2026-11-29T08:58:19Z",
   "driver_version": "v1.2-acwm",
   "tables": [
     {
       "track_id": "MonzaScaled",
       "driver_version": "v1.2-acwm",
       "traffic_mode": "clean_air",
-      "reference_lap_s": 40.469,
+      "reference_lap_s": 41.023,
       "min_supported_difficulty": 0.0,
       "max_supported_difficulty": 1.0,
       "entries": [
         {
           "difficulty": 0.0,
-          "expected_lap_s": 48.313,
+          "expected_lap_s": 48.238,
           "std_lap_s": 0.08,
           "sample_count": 3
         },
         {
           "difficulty": 0.1,
-          "expected_lap_s": 46.996,
+          "expected_lap_s": 46.971,
           "std_lap_s": 0.08,
           "sample_count": 0
         },
         {
           "difficulty": 0.2,
-          "expected_lap_s": 45.68,
-          "std_lap_s": 0.08,
+          "expected_lap_s": 45.705,
+          "std_lap_s": 0.081,
           "sample_count": 0
         },
         {
           "difficulty": 0.3,
-          "expected_lap_s": 44.443,
-          "std_lap_s": 0.08,
+          "expected_lap_s": 44.528,
+          "std_lap_s": 0.106,
           "sample_count": 0
         },
         {
           "difficulty": 0.4,
-          "expected_lap_s": 43.286,
-          "std_lap_s": 0.08,
+          "expected_lap_s": 43.439,
+          "std_lap_s": 0.156,
           "sample_count": 0
         },
         {
           "difficulty": 0.5,
-          "expected_lap_s": 42.129,
-          "std_lap_s": 0.08,
+          "expected_lap_s": 42.351,
+          "std_lap_s": 0.206,
           "sample_count": 3
         },
         {
           "difficulty": 0.6,
-          "expected_lap_s": 41.95,
-          "std_lap_s": 0.233,
+          "expected_lap_s": 41.908,
+          "std_lap_s": 0.191,
           "sample_count": 0
         },
         {
           "difficulty": 0.7,
-          "expected_lap_s": 41.771,
-          "std_lap_s": 0.386,
+          "expected_lap_s": 41.466,
+          "std_lap_s": 0.175,
           "sample_count": 0
         },
         {
           "difficulty": 0.8,
-          "expected_lap_s": 41.439,
-          "std_lap_s": 0.386,
+          "expected_lap_s": 41.2,
+          "std_lap_s": 0.15,
           "sample_count": 0
         },
         {
           "difficulty": 0.9,
-          "expected_lap_s": 40.954,
-          "std_lap_s": 0.233,
+          "expected_lap_s": 41.111,
+          "std_lap_s": 0.115,
           "sample_count": 0
         },
         {
           "difficulty": 1.0,
-          "expected_lap_s": 40.469,
+          "expected_lap_s": 41.023,
           "std_lap_s": 0.08,
           "sample_count": 3
         }
@@ -83,73 +83,73 @@
       "track_id": "MonzaScaled",
       "driver_version": "v1.2-acwm",
       "traffic_mode": "traffic",
-      "reference_lap_s": 40.469,
+      "reference_lap_s": 41.023,
       "min_supported_difficulty": 0.0,
       "max_supported_difficulty": 1.0,
       "entries": [
         {
           "difficulty": 0.0,
-          "expected_lap_s": 48.778,
+          "expected_lap_s": 48.703,
           "std_lap_s": 0.428,
           "sample_count": 16
         },
         {
           "difficulty": 0.1,
-          "expected_lap_s": 47.489,
+          "expected_lap_s": 47.464,
           "std_lap_s": 0.428,
           "sample_count": 16
         },
         {
           "difficulty": 0.2,
-          "expected_lap_s": 46.201,
+          "expected_lap_s": 46.226,
           "std_lap_s": 0.428,
           "sample_count": 16
         },
         {
           "difficulty": 0.3,
-          "expected_lap_s": 44.992,
-          "std_lap_s": 0.428,
+          "expected_lap_s": 45.076,
+          "std_lap_s": 0.433,
           "sample_count": 16
         },
         {
           "difficulty": 0.4,
-          "expected_lap_s": 43.863,
-          "std_lap_s": 0.428,
+          "expected_lap_s": 44.016,
+          "std_lap_s": 0.448,
           "sample_count": 16
         },
         {
           "difficulty": 0.5,
-          "expected_lap_s": 42.733,
-          "std_lap_s": 0.428,
+          "expected_lap_s": 42.955,
+          "std_lap_s": 0.468,
           "sample_count": 16
         },
         {
           "difficulty": 0.6,
-          "expected_lap_s": 42.583,
-          "std_lap_s": 0.48,
+          "expected_lap_s": 42.541,
+          "std_lap_s": 0.461,
           "sample_count": 16
         },
         {
           "difficulty": 0.7,
-          "expected_lap_s": 42.432,
-          "std_lap_s": 0.571,
+          "expected_lap_s": 42.126,
+          "std_lap_s": 0.455,
           "sample_count": 16
         },
         {
           "difficulty": 0.8,
-          "expected_lap_s": 42.128,
-          "std_lap_s": 0.571,
+          "expected_lap_s": 41.888,
+          "std_lap_s": 0.446,
           "sample_count": 16
         },
         {
           "difficulty": 0.9,
-          "expected_lap_s": 41.67,
-          "std_lap_s": 0.48,
+          "expected_lap_s": 41.827,
+          "std_lap_s": 0.435,
           "sample_count": 16
         },
         {
           "difficulty": 1.0,
-          "expected_lap_s": 41.213,
+          "expected_lap_s": 41.767,
           "std_lap_s": 0.428,
           "sample_count": 16
         }

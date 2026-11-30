@@ -26,7 +26,7 @@ namespace F1Racing.AI
         private int _level, _cleanLaps, _lapsAtLevel;
         private bool _written;
         private readonly StringBuilder _csv = new StringBuilder(
-            "observation_id,car_id,lap_index,lap_time_s,difficulty,mixed_difficulty,incident,standing_start,clean\n");
+            "observation_id,car_id,lap_index,lap_time_s,difficulty,mixed_difficulty,incident,standing_start,clean,driver_version,track_id,traffic_mode\n");
 
         public static string OutputPath =>
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Python", "calibration", "ai_pace_sweep.csv"));
@@ -57,7 +57,8 @@ namespace F1Racing.AI
                 .Append(o.lapTimeS.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                 .Append(o.difficulty.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                 .Append(o.mixedDifficulty).Append(',').Append(o.incident).Append(',')
-                .Append(o.standingStart).Append(',').Append(o.IsClean).Append('\n');
+                .Append(o.standingStart).Append(',').Append(o.IsClean).Append(',')
+                .Append(AIDriver.DriverVersion).Append(",MonzaScaled,clean_air\n");
             Debug.Log($"[PaceSweep] d={o.difficulty:F2} lap {o.lapIndex}: {o.lapTimeS:F2}s clean={o.IsClean}");
 
             if (o.IsClean) _cleanLaps++;
