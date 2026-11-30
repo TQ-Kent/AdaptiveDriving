@@ -11,6 +11,7 @@ namespace F1Racing.AI.Driving
         NonInteractiveLookahead = 1,
         ActionConditionedTemplate = 2,
         ActionConditionedNeural = 3,
+        Lattice = 4, // 7 lanes across the track rolled out against predicted cars (LatticePlanner.cs)
     }
 
     /// <summary>Plausible opponent tactical responses rolled out by D04d (architecture v1.2 §2).</summary>

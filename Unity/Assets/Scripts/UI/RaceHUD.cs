@@ -125,11 +125,12 @@ namespace F1Racing.UI
                     TacticalVariant.NonInteractiveLookahead => "AI tactics: Lookahead (non-interactive)",
                     TacticalVariant.ActionConditionedTemplate => "AI tactics: World Model (template rules)",
                     TacticalVariant.ActionConditionedNeural => "AI tactics: World Model (neural MLP)",
+                    TacticalVariant.Lattice => "AI tactics: Lattice (lanes across the track)",
                     _ => "AI tactics: " + RaceSettings.TacticalMode,
                 };
                 if (GUI.Button(new Rect(x, y, cw, 32f), tacticLabel, _button))
                 {
-                    RaceSettings.TacticalMode = (TacticalVariant)(((int)RaceSettings.TacticalMode + 1) % 4);
+                    RaceSettings.TacticalMode = (TacticalVariant)(((int)RaceSettings.TacticalMode + 1) % 5);
                     GameModeManager.ReloadScene();
                 }
                 y += 42f;

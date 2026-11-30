@@ -243,6 +243,13 @@ public static class SeamSelfCheck
     /// <summary>v1.2 D04 lookahead duel cases. Pure: the forecasts are fixed numbers, no scene.</summary>
     private static void CheckTactics()
     {
+        // v1.2 D04 lattice duel cases (Editor/LatticeCases.cs). Pure, no scene.
+        LatticeCases.Run(Check);
+        // Path conflict (lattice races 1-3, first chicane): a car 5 m right of the line, the line sweeping right toward the edge.
+        System.Func<float, float> sweep = s => Mathf.Lerp(2f, 4.4f, Mathf.InverseLerp(300f, 340f, s));
+        Check(AIDriver.PathsMeet(sweep, 300f, 40f, 5f, 0f, 65f, 7f), "path conflict: lanes that converge at the track edge meet");
+        Check(!AIDriver.PathsMeet(s => 0f, 300f, 40f, 4f, 0f, 65f, 7f), "path conflict: parallel lanes 4 m apart on a straight do not");
+
         float t = TacticalWorldModel.TimeTo(d => 50f, v => 0f, d => 1f, 0f, 50f, 100f, 1000f);
         Check(Mathf.Abs(t - 2f) < 0.06f, "world model: 100 m at a steady 50 m/s takes 2 s");
         Check(Mathf.Abs(TacticalWorldModel.TimeTo(d => 50f, v => 0f, d => 1f, 990f, 50f, 40f, 1000f) - 1f) < 0.06f, "world model wraps the start line");
