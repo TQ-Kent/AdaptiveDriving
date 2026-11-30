@@ -123,13 +123,45 @@ namespace F1Racing.AI.Adaptation
     }
 
     /// <summary>
-    /// O01 QualityGate &amp; ObservationAggregator: labels observations, deduplicates sectors once their completed lap arrives,
-    /// and never fabricates full lap times from incomplete or skipped sessions.
+    /// O01 QualityGate &amp; ObservationAggregator: labels observations, deduplicates sectors once their completed lap arrives
+    /// (zero string/closure GC), and never fabricates full lap times from incomplete or skipped sessions.
     /// </summary>
     public sealed class ObservationQualityGate
     {
-        private readonly HashSet<string> _seenObservationIds = new HashSet<string>();
-        private readonly HashSet<string> _completedLapKeys = new HashSet<string>();
+        private readonly struct LapKey : IEquatable<LapKey>
+        {
+            public readonly string TrackId;
+            public readonly SessionType Session;
+            public readonly int LapIndex;
+
+            public LapKey(string trackId, SessionType session, int lapIndex)
+            {
+                TrackId = trackId ?? "";
+                Session = session;
+                LapIndex = lapIndex;
+            }
+
+            public bool Equals(LapKey other) =>
+                LapIndex == other.LapIndex
+                && Session == other.Session
+                && string.Equals(TrackId, other.TrackId, StringComparison.OrdinalIgnoreCase);
+
+            public override bool Equals(object obj) => obj is LapKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = StringComparer.OrdinalIgnoreCase.GetHashCode(TrackId);
+                    h = (h * 397) ^ (int)Session;
+                    h = (h * 397) ^ LapIndex;
+                    return h;
+                }
+            }
+        }
+
+        private readonly HashSet<string> _seenObservationIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<LapKey> _completedLapKeys = new HashSet<LapKey>();
         private readonly List<LapSummary> _laps = new List<LapSummary>();
         private readonly List<SectorSummary> _standaloneSectors = new List<SectorSummary>();
 
@@ -145,13 +177,15 @@ namespace F1Racing.AI.Adaptation
             return ObservationQuality.Clean;
         }
 
-        /// <summary>Adds a sector observation; ignored if duplicate or if its parent full lap already arrived.</summary>
+        /// <summary>Adds a sector observation; ignored if duplicate, incomplete/missing, or if its parent full lap already arrived.</summary>
         public bool TryAddSector(in SectorSummary sec)
         {
             if (string.IsNullOrEmpty(sec.ObservationId) || !_seenObservationIds.Add(sec.ObservationId)) return false;
-            string lapKey = $"{sec.TrackId}|{sec.SourceSession}|{sec.LapIndex}";
+            if (sec.Quality == ObservationQuality.Incomplete || sec.Quality == ObservationQuality.Missing) return false;
+            var lapKey = new LapKey(sec.TrackId, sec.SourceSession, sec.LapIndex);
             if (_completedLapKeys.Contains(lapKey)) return false; // deduplicate against full lap!
-            if (sec.RawTimeS <= 0f || sec.ReferenceSectorTimeS <= 0f || !float.IsFinite(sec.RawTimeS)) return false;
+            if (sec.RawTimeS <= 0f || sec.ReferenceSectorTimeS <= 0f || !float.IsFinite(sec.RawTimeS) || !float.IsFinite(sec.ReferenceSectorTimeS))
+                return false;
             _standaloneSectors.Add(sec);
             return true;
         }
@@ -161,12 +195,22 @@ namespace F1Racing.AI.Adaptation
         {
             if (string.IsNullOrEmpty(lap.ObservationId) || !_seenObservationIds.Add(lap.ObservationId)) return false;
             if (lap.Quality == ObservationQuality.Incomplete || lap.Quality == ObservationQuality.Missing) return false;
-            if (lap.RawLapTimeS <= 0f || lap.ReferenceLapTimeS <= 0f || !float.IsFinite(lap.RawLapTimeS)) return false;
+            if (lap.RawLapTimeS <= 0f || lap.ReferenceLapTimeS <= 0f || !float.IsFinite(lap.RawLapTimeS) || !float.IsFinite(lap.ReferenceLapTimeS))
+                return false;
 
-            string lapKey = $"{lap.TrackId}|{lap.SourceSession}|{lap.LapIndex}";
+            var lapKey = new LapKey(lap.TrackId, lap.SourceSession, lap.LapIndex);
             _completedLapKeys.Add(lapKey);
-            // Deduplicate any standalone sectors that belonged to this now-completed lap!
-            _standaloneSectors.RemoveAll(s => $"{s.TrackId}|{s.SourceSession}|{s.LapIndex}" == lapKey);
+            // Zero-GC reverse removal of standalone sectors belonging to this now-completed lap.
+            for (int i = _standaloneSectors.Count - 1; i >= 0; i--)
+            {
+                SectorSummary s = _standaloneSectors[i];
+                if (s.LapIndex == lap.LapIndex
+                    && s.SourceSession == lap.SourceSession
+                    && string.Equals(s.TrackId, lap.TrackId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _standaloneSectors.RemoveAt(i);
+                }
+            }
             _laps.Add(lap);
             return true;
         }
@@ -210,8 +254,11 @@ namespace F1Racing.AI.Adaptation
             _profile.CollisionRate = (float)_incidentCount / Mathf.Max(1, _profile.TotalObservedLaps);
             _profile.OffTrackRate = (float)_offTrackCount / Mathf.Max(1, _profile.TotalObservedLaps);
 
-            // Never corrupt clean pace with incidents, invalid, or incomplete laps!
+            // Never corrupt clean pace with incidents, invalid, incomplete, or non-finite laps!
             if (lap.Quality != ObservationQuality.Clean) return;
+            if (!float.IsFinite(lap.RawLapTimeS) || !float.IsFinite(lap.ReferenceLapTimeS)
+                || lap.RawLapTimeS <= 0f || lap.ReferenceLapTimeS <= 0f)
+                return;
 
             float norm = Mathf.Clamp(lap.RawLapTimeS / Mathf.Max(5f, lap.ReferenceLapTimeS), 0.70f, 1.65f);
             _profile.RecentCleanPaceNorm.Insert(0, norm);
@@ -232,7 +279,9 @@ namespace F1Racing.AI.Adaptation
                 int prevCount = _profile.GetTrackCleanLaps(lap.TrackId);
                 _profile.TrackCleanLaps[lap.TrackId] = prevCount + 1;
                 float prevTrackPace = _profile.TrackHistoricalPaceNorm.TryGetValue(lap.TrackId, out float tp) ? tp : norm;
-                _profile.TrackHistoricalPaceNorm[lap.TrackId] = Mathf.Lerp(prevTrackPace, norm, 1f / (prevCount + 1f));
+                // Exact running mean across the first 8 laps, then gentle recency floor (0.12) so improving players adapt across weekends.
+                float alpha = Mathf.Max(0.12f, 1f / (prevCount + 1f));
+                _profile.TrackHistoricalPaceNorm[lap.TrackId] = Mathf.Lerp(prevTrackPace, norm, alpha);
             }
             _profile.Version++;
         }
@@ -255,6 +304,7 @@ namespace F1Racing.AI.Adaptation
 
         internal void ApplySingleLapQualifyingEvidence(float normLap, float weight = 0.5f)
         {
+            if (!float.IsFinite(normLap) || normLap <= 0.1f) return;
             _profile.SingleLapEvidenceCount++;
             float n = _profile.SingleLapEvidenceCount;
             _profile.SingleLapPaceNorm = (n / (n + 2f)) * Mathf.Lerp(_profile.SingleLapPaceNorm, normLap, Mathf.Clamp01(weight))
@@ -288,15 +338,18 @@ namespace F1Racing.AI.Adaptation
     {
         public static CalibrationEvidence Resolve(string trackId, ObservationQualityGate sessionGate, PlayerProfileSnapshot profile)
         {
-            // 1. Clean current-track practice laps
+            // 1. Clean current-track practice laps (indexed loops avoid IReadOnlyList enumerator boxing).
             float cleanSum = 0f;
             int cleanCount = 0;
             if (sessionGate != null)
             {
-                foreach (LapSummary l in sessionGate.Laps)
+                IReadOnlyList<LapSummary> laps = sessionGate.Laps;
+                for (int i = 0; i < laps.Count; i++)
                 {
+                    LapSummary l = laps[i];
                     if (string.Equals(l.TrackId, trackId, StringComparison.OrdinalIgnoreCase)
                         && l.Quality == ObservationQuality.Clean
+                        && float.IsFinite(l.RawLapTimeS) && l.RawLapTimeS > 0f
                         && (l.SourceSession == SessionType.FP1 || l.SourceSession == SessionType.FP2 || l.SourceSession == SessionType.FP3))
                     {
                         cleanSum += l.RawLapTimeS / Mathf.Max(5f, l.ReferenceLapTimeS);
@@ -329,9 +382,13 @@ namespace F1Racing.AI.Adaptation
             int cleanSectors = 0;
             if (sessionGate != null)
             {
-                foreach (SectorSummary sec in sessionGate.StandaloneSectors)
+                IReadOnlyList<SectorSummary> sectors = sessionGate.StandaloneSectors;
+                for (int i = 0; i < sectors.Count; i++)
                 {
-                    if (string.Equals(sec.TrackId, trackId, StringComparison.OrdinalIgnoreCase) && sec.Quality == ObservationQuality.Clean)
+                    SectorSummary sec = sectors[i];
+                    if (string.Equals(sec.TrackId, trackId, StringComparison.OrdinalIgnoreCase)
+                        && sec.Quality == ObservationQuality.Clean
+                        && float.IsFinite(sec.RawTimeS) && sec.RawTimeS > 0f)
                     {
                         sectorNormSum += sec.RawTimeS / Mathf.Max(1f, sec.ReferenceSectorTimeS);
                         cleanSectors++;

@@ -168,6 +168,19 @@ namespace F1Racing.AI.Driving
         public bool TrackBoundaryViolation;
         public bool InsufficientRoom;
         public bool Valid;
+
+        public void Reset(OpponentResponse response, float weight)
+        {
+            Response = response;
+            Weight = weight;
+            ExitMarginS = 0f;
+            ExitSpeedAdvantageMs = 0f;
+            MinClearanceM = float.PositiveInfinity;
+            RiskScore = 0f;
+            TrackBoundaryViolation = false;
+            InsufficientRoom = false;
+            Valid = true;
+        }
     }
 
     /// <summary>D04d aggregated forecast across weighted opponent-response branches for one candidate.</summary>
@@ -184,7 +197,25 @@ namespace F1Racing.AI.Driving
         public float MinClearanceAcrossBranchesM;
         public float UtilityScore;
         public float ResponseEntropy;
+        public float EpistemicJs;
         public readonly List<ResponseBranchForecast> Branches = new List<ResponseBranchForecast>(5);
+
+        public void Reset(in ManeuverCandidate candidate, bool supported)
+        {
+            Candidate = candidate;
+            Feasible = true;
+            Supported = supported;
+            UsedNeuralResponse = false;
+            RejectReason = null;
+            ExpectedMarginS = 0f;
+            ExpectedExitSpeedAdvantageMs = 0f;
+            ExpectedRisk = 0f;
+            MinClearanceAcrossBranchesM = float.PositiveInfinity;
+            UtilityScore = 0f;
+            ResponseEntropy = 0f;
+            EpistemicJs = 0f;
+            Branches.Clear();
+        }
     }
 
     /// <summary>D04e final ranked tactical plan with expiry, abort conditions, diagnostics, and fallback flag.</summary>
@@ -203,11 +234,35 @@ namespace F1Racing.AI.Driving
         public bool UsedNeuralModel;
         public float ExpectedMarginS;
         public float RiskScore;
+        public float EpistemicJs;
         public string AbortReason;
         public string Reason;
         public DuelSnapshot Snapshot;
         public OpponentStyleEstimate Style;
         public readonly List<CandidateForecast> Candidates = new List<CandidateForecast>(6);
+
+        public void Reset(TacticalVariant variant, in DuelSnapshot snapshot, in OpponentStyleEstimate style, float targetSide, float expiryTimeS)
+        {
+            Variant = variant;
+            Maneuver = Maneuver.HoldLine;
+            TargetSide = targetSide;
+            LateBraking = false;
+            PaceScale = 1f;
+            ExpiryTimeS = expiryTimeS;
+            HorizonM = 0f;
+            Started = false;
+            Ended = false;
+            UsedFallback = false;
+            UsedNeuralModel = false;
+            ExpectedMarginS = 0f;
+            RiskScore = 0f;
+            EpistemicJs = 0f;
+            AbortReason = null;
+            Reason = null;
+            Snapshot = snapshot;
+            Style = style;
+            Candidates.Clear();
+        }
     }
 
     /// <summary>

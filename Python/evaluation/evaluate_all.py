@@ -28,6 +28,7 @@ import numpy as np
 import onnxruntime as ort
 
 from training.calibrate_m02 import query_m02_table
+from training.sota_tabular import ensemble_js_divergence
 from training.track_kinematics import (
     BOT_FAMILIES,
     CIRCUITS,
@@ -41,6 +42,15 @@ from training.track_kinematics import (
 )
 
 
+def _single_thread_ort_options() -> ort.SessionOptions:
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = 1
+    so.inter_op_num_threads = 1
+    so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    return so
+
+
 class OnnxTacticalPredictor:
     def __init__(self, artifacts_dir: str):
         with open(os.path.join(artifacts_dir, "tactical_response_manifest.json"), encoding="utf-8") as f:
@@ -49,21 +59,29 @@ class OnnxTacticalPredictor:
         self.mean = np.asarray(self.manifest["feature_mean"], dtype=np.float32)
         self.std = np.maximum(np.float32(1e-6), np.asarray(self.manifest["feature_std"], dtype=np.float32))
         self.temp = max(0.05, float(self.manifest["temperature"]))
+        so = _single_thread_ort_options()
         self.sessions = []
         for mem in self.manifest["members"]:
-            s = ort.InferenceSession(os.path.join(artifacts_dir, mem["onnx_file"]), providers=["CPUExecutionProvider"])
+            s = ort.InferenceSession(os.path.join(artifacts_dir, mem["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
             self.sessions.append((s, s.get_inputs()[0].name))
 
-    def predict_probs(self, feat_raw: np.ndarray) -> np.ndarray:
+    def predict_with_uncertainty(self, feat_raw: np.ndarray) -> Tuple[np.ndarray, float]:
         x = np.asarray(feat_raw, dtype=np.float32)
         inp = x[None, :] if self.is_v2 else np.clip((x - self.mean) / self.std, -8.0, 8.0).astype(np.float32)[None, :]
-        acc = np.zeros(int(self.manifest["output_dim"]), dtype=np.float64)
+        member_probs = []
         for sess, in_name in self.sessions:
             logits = sess.run(None, {in_name: inp})[0][0] / self.temp
             logits = logits - np.max(logits)
             p = np.exp(logits)
-            acc += p / p.sum()
-        return acc / len(self.sessions)
+            member_probs.append(p / p.sum())
+        mp = np.asarray(member_probs, dtype=np.float64)
+        mean_p = np.mean(mp, axis=0)
+        js = float(ensemble_js_divergence(mp))
+        return mean_p, js
+
+    def predict_probs(self, feat_raw: np.ndarray) -> np.ndarray:
+        probs, _ = self.predict_with_uncertainty(feat_raw)
+        return probs
 
 
 class OnnxM01Ensemble:
@@ -76,9 +94,10 @@ class OnnxM01Ensemble:
         self.t_mean = float(self.manifest["target_mean"])
         self.t_std = float(self.manifest["target_std"])
         self.var_scale = float(self.manifest.get("variance_scale", 1.0))
+        so = _single_thread_ort_options()
         self.sessions = []
         for m in self.manifest["members"]:
-            s = ort.InferenceSession(os.path.join(artifacts_dir, m["onnx_file"]), providers=["CPUExecutionProvider"])
+            s = ort.InferenceSession(os.path.join(artifacts_dir, m["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
             self.sessions.append((s, s.get_inputs()[0].name))
 
     def predict(self, feat_raw: np.ndarray) -> Tuple[float, float, float]:
@@ -157,6 +176,7 @@ def evaluate_tactical_variants(neural_pred: OnnxTacticalPredictor, seed: int = 7
         aborts = 0
         overrides = 0
         latencies_ms = []
+        epistemic_js_vals = []
 
         for track_id, circuit in CIRCUITS.items():
             for fam_name, bot in BOT_FAMILIES.items():
@@ -217,7 +237,8 @@ def evaluate_tactical_variants(neural_pred: OnnxTacticalPredictor, seed: int = 7
                                     opp_ahead, gap_m, self_v, opp_v, closing, 0.0, 0.0, corner_side,
                                     brake_in, circuit.mean_curvature, traffic, style_p, style_unc, ts, late, cm
                                 )
-                                probs = neural_pred.predict_probs(feat)
+                                probs, ep_js = neural_pred.predict_with_uncertainty(feat)
+                                epistemic_js_vals.append(ep_js)
                             else:
                                 probs = template_response_probs(opp_ahead, closing, cm, style_p, style_unc)
                             em, ee, er = 0.0, 0.0, 0.0
@@ -280,6 +301,8 @@ def evaluate_tactical_variants(neural_pred: OnnxTacticalPredictor, seed: int = 7
             "safety_overrides": overrides,
             "decision_latency_p50_ms": round(float(np.percentile(lat_arr, 50)), 4),
             "decision_latency_p99_ms": round(float(np.percentile(lat_arr, 99)), 4),
+            "mean_epistemic_js": round(float(np.mean(epistemic_js_vals)), 5) if epistemic_js_vals else 0.0,
+            "p95_epistemic_js": round(float(np.percentile(epistemic_js_vals, 95)), 5) if epistemic_js_vals else 0.0,
         }
     return results
 
@@ -455,9 +478,41 @@ def generate_evaluation_report(artifacts_dir: str, eval_dir: str) -> Dict:
     tactical = evaluate_tactical_variants(neural_pred)
     adaptation = evaluate_challenge_adaptation(m01_ens, m02_asset)
 
+    tac_rep = release_rep.get("tactical_response", {})
+    m01_rep = release_rep.get("m01_pace_ensemble", {})
+    m02_rep = release_rep.get("m02_calibration", {})
+    ml_calibration = {
+        "tactical_response": {
+            "n_members": tac_rep.get("n_members", 5),
+            "unity_rows_ingested": tac_rep.get("unity_rows_ingested", 0),
+            "temperature": tac_rep.get("temperature"),
+            "max_epistemic_js": tac_rep.get("max_epistemic_js"),
+            "holdout_mean_epistemic_js": tac_rep.get("holdout_mean_epistemic_js"),
+            "ood_mean_epistemic_js": tac_rep.get("ood_mean_epistemic_js"),
+            "ood_js_ratio": tac_rep.get("ood_js_ratio"),
+            "neural_holdout": tac_rep.get("neural_holdout", {}),
+            "template_holdout": tac_rep.get("template_holdout", {}),
+            "onnx_parity_max_diff": tac_rep.get("onnx_parity_max_diff"),
+            "json_parity_max_diff": tac_rep.get("json_parity_max_diff"),
+            "cpu_latency_ensemble": tac_rep.get("cpu_latency_ensemble", {}),
+        },
+        "m01_pace_ensemble": {
+            "n_members": m01_rep.get("n_members", 5),
+            "variance_scale": m01_rep.get("variance_scale"),
+            "holdout_1step": m01_rep.get("holdout_1step", {}),
+            "cold_start_breakdown": m01_rep.get("cold_start_breakdown", {}),
+            "multistep_rollout_H3": m01_rep.get("multistep_rollout_H3", {}),
+            "onnx_parity_max_diff": m01_rep.get("onnx_parity_max_diff"),
+            "json_parity_max_diff": m01_rep.get("json_parity_max_diff"),
+            "cpu_latency_ensemble": m01_rep.get("cpu_latency_ensemble", {}),
+        },
+        "m02_calibration": m02_rep,
+    }
+
     summary = {
         "data_provenance": "SIMULATED_ONLY (human playtest partition pending opt-in human sessions)",
         "release_gate_approved": release_rep["release_approved"],
+        "ml_calibration_and_uncertainty": ml_calibration,
         "hairpin_style_demo": demo,
         "tactical_variant_comparison": tactical,
         "challenge_adaptation_comparison": adaptation,
@@ -477,7 +532,7 @@ def generate_evaluation_report(artifacts_dir: str, eval_dir: str) -> Dict:
         "",
         "> **Provenance Notice:** All quantitative results below are from **simulated multi-circuit & held-out bot-family benchmarks**. Opt-in human playtests are tracked separately and are not conflated with simulated metrics.",
         "",
-        f"**Release Gate Status:** `{'APPROVED' if release_rep['release_approved'] else 'BLOCKED'}`",
+        f"**Release Gate Status:** `{'APPROVED' if release_rep['release_approved'] else 'BLOCKED'}` ({sum(1 for g in release_rep.get('gates', []) if g.get('passed'))}/{len(release_rep.get('gates', []))} gates passed)",
         "",
         "## 1. Phase 3–4 First Demo Check: Identical Hairpin vs Distinct Style Histories",
         "",
@@ -502,6 +557,12 @@ def generate_evaluation_report(artifacts_dir: str, eval_dir: str) -> Dict:
             f"{m['off_track_events']} | {m['aborts']} | {m['safety_overrides']} | "
             f"{m['decision_latency_p50_ms']:.3f} / {m['decision_latency_p99_ms']:.3f} |"
         )
+    if "ActionConditionedNeural" in tactical:
+        neu_t = tactical["ActionConditionedNeural"]
+        lines.append(
+            f"\n- Neural benchmark epistemic JS divergence: mean `{neu_t['mean_epistemic_js']:.5f}`, p95 `{neu_t['p95_epistemic_js']:.5f}` "
+            f"(calibrated OOD fallback threshold: `{tac_rep.get('max_epistemic_js', 'n/a')}`)."
+        )
 
     lines += [
         "",
@@ -523,8 +584,62 @@ def generate_evaluation_report(artifacts_dir: str, eval_dir: str) -> Dict:
             )
         lines.append("")
 
+    # Section 4: Enhanced ML Calibration & Ensemble Uncertainty Diagnostics
+    nh = tac_rep.get("neural_holdout", {})
+    th = tac_rep.get("template_holdout", {})
+    m01_1 = m01_rep.get("holdout_1step", {})
+    m01_h3 = m01_rep.get("multistep_rollout_H3", {})
+    tac_lat = tac_rep.get("cpu_latency_ensemble", {})
+    m01_lat = m01_rep.get("cpu_latency_ensemble", {})
+    id_js = tac_rep.get("holdout_mean_epistemic_js", 0.0)
+    ood_js = tac_rep.get("ood_mean_epistemic_js", 0.0)
+    js_ratio = tac_rep.get("ood_js_ratio", round(ood_js / max(1e-6, id_js), 2) if id_js else 0.0)
+    id_dis = m01_1.get("mean_disagreement", 0.0)
+    ood_dis = m01_1.get("ood_mean_disagreement", 0.0)
+    dis_ratio = m01_1.get("ood_disagreement_ratio", round(ood_dis / max(1e-6, id_dis), 2) if id_dis else 0.0)
+
     lines += [
-        "## 4. Human Playtest & Consent Protocol (Separated from Simulation)",
+        "## 4. ML Calibration, Parity & Ensemble Epistemic Uncertainty (`v2.0.0` 5× ResSwiGLU)",
+        "",
+        "### 4.1 Tactical Response Ensemble (22 → 5, `tactical_log_style` prior skip)",
+        "",
+        "| Metric | Neural 5× ResSwiGLU | Template Baseline | Notes |",
+        "|---|---|---|---|",
+        f"| Holdout NLL | `{nh.get('nll', 'n/a')}` | `{th.get('nll', 'n/a')}` | Lower is better (proper scoring rule) |",
+        f"| Holdout Brier Score | `{nh.get('brier', 'n/a')}` | `{th.get('brier', 'n/a')}` | Multi-class probability accuracy |",
+        f"| Holdout ECE (10-bin) | `{nh.get('ece', 'n/a')}` | `{th.get('ece', 'n/a')}` | Post-hoc temperature `T={tac_rep.get('temperature', 'n/a')}` |",
+        f"| Accuracy / Macro-F1 | `{nh.get('accuracy', 'n/a')}` / `{nh.get('macro_f1', 'n/a')}` | `{th.get('accuracy', 'n/a')}` / `{th.get('macro_f1', 'n/a')}` | Unseen holdout bot families |",
+        f"| Epistemic JS (ID vs OOD) | `{id_js}` vs `{ood_js}` (`{js_ratio}×`) | n/a | OOD fallback threshold `max_epistemic_js={tac_rep.get('max_epistemic_js', 'n/a')}` |",
+        f"| Real Unity Encounters Ingested | `{tac_rep.get('unity_rows_ingested', 0)}` | n/a | Domain & inverse-sqrt class reweighted |",
+        f"| Parity & 5× CPU Latency | ONNX `{tac_rep.get('onnx_parity_max_diff', 0.0):.2e}` / JSON `{tac_rep.get('json_parity_max_diff', 0.0):.2e}` | n/a | p50 `{tac_lat.get('p50_ms', 'n/a')} ms`, p99 `{tac_lat.get('p99_ms', 'n/a')} ms` |",
+        "",
+        "### 4.2 M01 Player Pace Ensemble (16 → 2, `pace_rolling_residual` prior skip) & M02 Calibration",
+        "",
+        "| Metric | M01 5× ResSwiGLU | Rolling Baseline | Notes |",
+        "|---|---|---|---|",
+        f"| 1-Step Holdout MAE (norm) | `{m01_1.get('m01_mae_norm', 'n/a')}` | `{m01_1.get('rolling_mae_norm', 'n/a')}` | RMSE `{m01_1.get('m01_rmse_norm', 'n/a')}`, Gaussian NLL `{m01_1.get('m01_gaussian_nll', 'n/a')}` |",
+        f"| H=3 Rollout MAE (step 1 / 2 / 3) | `{m01_h3.get('m01_mae_s_by_step', [])}` s | `{m01_h3.get('rolling_baseline_mae_s_by_step', [])}` s | 3-step gap MAE `{m01_h3.get('m01_3step_gap_mae_s', 'n/a')} s` |",
+        f"| Calibrated 90% Coverage (1-step / H=3) | `{m01_1.get('coverage_90', 'n/a')}` / `{m01_h3.get('interval_90_coverage', 'n/a')}` | n/a | Target `0.90`, conformal `variance_scale={m01_rep.get('variance_scale', 'n/a')}` |",
+        f"| Epistemic Disagreement (ID vs OOD) | `{id_dis}` vs `{ood_dis}` (`{dis_ratio}×`) | n/a | Ensemble member mean std |",
+        f"| Parity & 5× CPU Latency | ONNX `{m01_rep.get('onnx_parity_max_diff', 0.0):.2e}` / JSON `{m01_rep.get('json_parity_max_diff', 0.0):.2e}` | n/a | p50 `{m01_lat.get('p50_ms', 'n/a')} ms`, p99 `{m01_lat.get('p99_ms', 'n/a')} ms` |",
+        f"| M02 Isotonic AI Pace Tables | `{m02_rep.get('num_tables', 0)}` tables (`monotonic={m02_rep.get('monotonic_verified', False)}`) | n/a | Real Unity PaceSweep levels: `{m02_rep.get('unity_sweep_levels_used', 0)}` |",
+        "",
+    ]
+
+    cs_m01 = m01_rep.get("cold_start_breakdown", {})
+    if cs_m01:
+        lines += [
+            "| Cold-Start Regime | N | M01 MAE (norm) | Rolling MAE (norm) | Mean Pred Std | 90% Coverage |",
+            "|---|---|---|---|---|---|",
+        ]
+        for reg, st in cs_m01.items():
+            lines.append(
+                f"| `{reg}` | {st['n']} | `{st['m01_mae_norm']}` | `{st['rolling_mae_norm']}` | `{st['mean_pred_std']}` | `{st['coverage_90']}` |"
+            )
+        lines.append("")
+
+    lines += [
+        "## 5. Human Playtest & Consent Protocol (Separated from Simulation)",
         "",
         "- Completed opt-in human sessions: `0` (ready for local playtesting via Unity `RaceLog` + explicit `G05` consent).",
         "- Required human metrics to collect separately: perceived fairness (1–5), perceived challenge match (1–5), enjoyment (1–5), racecraft believability (1–5), and cold-start experience with skipped practice.",

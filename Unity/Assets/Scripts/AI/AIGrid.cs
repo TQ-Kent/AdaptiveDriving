@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using F1Racing.AI.Driving;
 using F1Racing.AI.Integration;
+using F1Racing.AI.Models;
+using F1Racing.Race;
 using F1Racing.Track;
 using F1Racing.Vehicle;
 using UnityEngine;
@@ -67,8 +70,8 @@ namespace F1Racing.AI
         };
 
         private const int RecentLapCount = 20;
-        private readonly List<AIDriver> _drivers = new List<AIDriver>();
-        private readonly Queue<LapObservation> _recentLaps = new Queue<LapObservation>();
+        private readonly List<AIDriver> _drivers = new List<AIDriver>(22);
+        private readonly Queue<LapObservation> _recentLaps = new Queue<LapObservation>(RecentLapCount);
 
         public IReadOnlyList<AIDriver> Drivers => _drivers;
 
@@ -85,11 +88,15 @@ namespace F1Racing.AI
             int count = sweep ? 1 : Mathf.Clamp(opponents, 1, identities.Length);
             if (sweep && player != null) player.gameObject.SetActive(false); // the sweep times one car in clean air
 
-            var field = new List<TrackProgress>();
-            if (player != null && player.gameObject.activeSelf) field.Add(player.GetComponent<TrackProgress>());
+            // Pre-warm approved neural ensembles during scene load so first live tactical duel has zero disk-I/O hitch.
+            if (!sweep && RaceSettings.TacticalMode == TacticalVariant.ActionConditionedNeural)
+                ModelRegistry.EnsureLoaded();
 
             bool hasHuman = !sweep && player != null && player.gameObject.activeSelf;
-            var cars = new List<F1CarController>();
+            var field = new List<TrackProgress>(count + (hasHuman ? 1 : 0));
+            if (hasHuman) field.Add(player.GetComponent<TrackProgress>());
+
+            var cars = new List<F1CarController>(count);
             for (int i = 0; i < count; i++)
             {
                 F1CarController car = i == 0 ? template : Instantiate(template);
@@ -109,6 +116,7 @@ namespace F1Racing.AI
             // One racing line per track, shared by every AI car (same usable width as AIDriver's lane clamp).
             RacingLine line = RacingLine.Build(track.Spline, track.trackWidth * 0.5f - AIDriver.LineEdgeMarginM); // inside the white lines (track limits)
             OpponentIdentity[] racing = PaceProfileMapper.RelativeToBest(identities, count);
+            if (_drivers.Capacity < count) _drivers.Capacity = count;
             for (int i = 0; i < count; i++)
             {
                 var driver = cars[i].gameObject.AddComponent<AIDriver>();
@@ -122,10 +130,20 @@ namespace F1Racing.AI
             {
                 float[] learned = TrackLearning.Load(TrackLearning.Key(track.Spline.TotalLength, F1TrackGenerator.StartLineDistance, template.PhysicsSpecKey()));
                 int capped = 0;
-                if (learned != null) foreach (float c in learned) if (c < 1f) capped++;
-                foreach (AIDriver d in _drivers) d.PreloadScale(learned);
+                if (learned != null)
+                {
+                    for (int i = 0; i < learned.Length; i++)
+                        if (learned[i] < 1f) capped++;
+                }
+                for (int i = 0; i < _drivers.Count; i++) _drivers[i].PreloadScale(learned);
                 Debug.Log($"[Race] track learning: loaded {capped} capped line points from {TrackLearning.FilePath}");
             }
+        }
+
+        private void OnDestroy()
+        {
+            for (int i = 0; i < _drivers.Count; i++)
+                if (_drivers[i] != null) _drivers[i].LapObserved -= Remember;
         }
 
         private void Remember(LapObservation lap)
@@ -136,6 +154,7 @@ namespace F1Racing.AI
 
         private void Update()
         {
+            // Strictly zero GC when debug probe keys are not pressed.
             if (GameInput.Down(KeyCode.F8)) Probe(new PythonAIClient.Request { type = "ping" });
             if (GameInput.Down(KeyCode.F7) && _drivers.Count > 0)
                 Probe(new PythonAIClient.Request
@@ -148,11 +167,18 @@ namespace F1Racing.AI
 
         private async void Probe(PythonAIClient.Request request)
         {
-            PythonAIClient.Reply reply = await PythonAIClient.Send(request, pythonTimeoutMs);
-            // Logged only: nothing is applied until the FairnessGovernor and DifficultyConfigApplier exist.
-            Debug.Log(reply == null
-                ? $"[AI bridge] {request.type}: no valid reply (service down, timeout or invalid), keeping current setting"
-                : $"[AI bridge] {request.type}: {JsonUtility.ToJson(reply)}");
+            try
+            {
+                PythonAIClient.Reply reply = await PythonAIClient.Send(request, pythonTimeoutMs);
+                // Logged only: nothing is applied until the FairnessGovernor and DifficultyConfigApplier exist.
+                Debug.Log(reply == null
+                    ? $"[AI bridge] {request.type}: no valid reply (service down, timeout or invalid), keeping current setting"
+                    : $"[AI bridge] {request.type}: {JsonUtility.ToJson(reply)}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AI bridge] {request.type}: probe exception: {ex.Message}");
+            }
         }
     }
 }

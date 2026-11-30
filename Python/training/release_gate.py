@@ -15,6 +15,7 @@ import numpy as np
 import onnxruntime as ort
 
 from .calibrate_m02 import calibrate_m02_tables
+from .sota_tabular import configure_cpu_torch
 from .train_m01_pace import train_and_export_m01_ensemble
 from .train_tactical_response import train_and_export_tactical_response
 
@@ -64,6 +65,8 @@ def run_full_training_and_release_gate(
     unity_sweep_csv: str | None = None,
     seed: int = 42,
 ) -> Dict:
+    t_total = time.perf_counter()
+    configure_cpu_torch(max_threads=1)
     os.makedirs(artifacts_dir, exist_ok=True)
     os.makedirs(unity_streaming_dir, exist_ok=True)
 
@@ -73,6 +76,7 @@ def run_full_training_and_release_gate(
         os.remove(legacy_tac)
 
     # Phase 4: SOTA 5-member Tactical Response ResSwiGLU Ensemble
+    t0 = time.perf_counter()
     tac_metrics = train_and_export_tactical_response(
         output_dir=artifacts_dir, unity_logs_dir=unity_logs_dir, seed=seed
     )
@@ -80,13 +84,17 @@ def run_full_training_and_release_gate(
     tac_latency = benchmark_ensemble_onnx_latency_ms(
         [os.path.join(artifacts_dir, fn) for fn in tac_onnx_files], input_dim=22
     )
+    t_tac = time.perf_counter() - t0
 
     # Phase 5a: M02 monotonic calibration tables
+    t0 = time.perf_counter()
     m02_metrics = calibrate_m02_tables(
         output_dir=artifacts_dir, unity_sweep_csv=unity_sweep_csv, seed=seed + 160
     )
+    t_m02 = time.perf_counter() - t0
 
     # Phase 5b: SOTA 5-member M01 ResSwiGLU Pace Ensemble + M03 H=3 rollout validation
+    t0 = time.perf_counter()
     m01_metrics = train_and_export_m01_ensemble(
         output_dir=artifacts_dir, m02_table_path=m02_metrics["table_path"], seed=seed + 59
     )
@@ -94,6 +102,7 @@ def run_full_training_and_release_gate(
     m01_latency = benchmark_ensemble_onnx_latency_ms(
         [os.path.join(artifacts_dir, fn) for fn in m01_onnx_files], input_dim=16
     )
+    t_m01 = time.perf_counter() - t0
 
     # T06 Release Gate checks (strictly enforced before deploying to Unity!)
     gates: List[Dict] = [
@@ -183,6 +192,12 @@ def run_full_training_and_release_gate(
 
     report = {
         "release_approved": all_passed,
+        "runtime_s": {
+            "tactical": round(t_tac, 2),
+            "m02": round(t_m02, 2),
+            "m01": round(t_m01, 2),
+            "total": round(time.perf_counter() - t_total, 2),
+        },
         "gates": gates,
         "tactical_response": {**tac_metrics, "cpu_latency_ensemble": tac_latency},
         "m02_calibration": m02_metrics,
@@ -209,7 +224,8 @@ if __name__ == "__main__":
         unity_logs_dir=unity_logs,
         unity_sweep_csv=sweep_csv,
     )
-    print(f"Release approved: {rep['release_approved']}")
+    rt = rep["runtime_s"]
+    print(f"Release approved: {rep['release_approved']} (total={rt['total']}s | tac={rt['tactical']}s, m02={rt['m02']}s, m01={rt['m01']}s)")
     for g in rep["gates"]:
         status = "PASS" if g["passed"] else "FAIL"
         print(f"  [{status}] {g['gate']}: {g['detail']}")

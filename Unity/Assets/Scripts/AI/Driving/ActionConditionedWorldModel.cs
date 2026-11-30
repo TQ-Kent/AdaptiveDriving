@@ -1,4 +1,5 @@
 using System;
+using F1Racing.Race;
 using UnityEngine;
 
 namespace F1Racing.AI.Driving
@@ -52,13 +53,26 @@ namespace F1Racing.AI.Driving
             float[] probScratch = null,
             bool alreadyCommitted = false)
         {
-            var forecast = new CandidateForecast
-            {
-                Candidate = candidate,
-                Feasible = true,
-                Supported = !s.MultiCarTraffic && s.HasOpponent,
-                MinClearanceAcrossBranchesM = float.PositiveInfinity,
-            };
+            return PredictInto(s, style, candidate, dyn, responseModel, new CandidateForecast(), null, probScratch, alreadyCommitted);
+        }
+
+        /// <summary>
+        /// Zero-allocation variant of <see cref="Predict"/>: writes results into caller-owned <paramref name="dst"/>
+        /// and reuses <paramref name="branchPool"/> entries (length &gt;= 5) when provided.
+        /// </summary>
+        public static CandidateForecast PredictInto(
+            in DuelSnapshot s,
+            in OpponentStyleEstimate style,
+            in ManeuverCandidate candidate,
+            in RolloutDynamics dyn,
+            ITacticalResponseModel responseModel,
+            CandidateForecast dst,
+            ResponseBranchForecast[] branchPool = null,
+            float[] probScratch = null,
+            bool alreadyCommitted = false)
+        {
+            CandidateForecast forecast = dst ?? new CandidateForecast();
+            forecast.Reset(candidate, !s.MultiCarTraffic && s.HasOpponent);
 
             // Pre-rollout static feasibility checks.
             string staticReject = CheckStaticConstraints(s, candidate, alreadyCommitted);
@@ -80,6 +94,11 @@ namespace F1Racing.AI.Driving
             float[] probs = probScratch ?? new float[OpponentStyleEstimate.ResponseCount];
             bool modelSupported = false;
             bool modelOk = responseModel != null && responseModel.Predict(s, style, candidate, probs, out modelSupported);
+            if (responseModel is NeuralTacticalResponseModel neural && neural.IsNeural)
+            {
+                float js = neural.LastEpistemicJs;
+                forecast.EpistemicJs = float.IsFinite(js) && js > 0f ? js : 0f;
+            }
             if (!modelOk)
             {
                 FallbackTemplate.Predict(s, style, candidate, probs, out modelSupported);
@@ -109,7 +128,10 @@ namespace F1Racing.AI.Driving
                 float w = probs[i];
                 if (w <= 1e-4f) continue;
 
-                ResponseBranchForecast branch = RolloutBranch(s, candidate, resp, w, dyn);
+                ResponseBranchForecast branch = (branchPool != null && i < branchPool.Length && branchPool[i] != null)
+                    ? branchPool[i]
+                    : new ResponseBranchForecast();
+                RolloutBranchInto(s, candidate, resp, w, dyn, branch);
                 forecast.Branches.Add(branch);
                 if (!branch.Valid) continue;
 
@@ -192,7 +214,7 @@ namespace F1Racing.AI.Driving
             // FIA F1 Rule — Defending & Weaving on a Straight: at most ONE defensive move per straight (no weaving to break tow).
             if (cand.Maneuver == Maneuver.DefendInside)
             {
-                if (s.InBrakingZone || s.BrakeInM < s.SelfSpeedMs * 0.55f)
+                if (s.InBrakingZone || s.BrakeInM <= Mathf.Max(35f, s.SelfSpeedMs * 0.60f))
                     return "F1 rule: too late to defend (braking zone)";
                 if (s.DefensiveMovesOnStraight >= 1)
                     return "F1 rule: one defensive move per straight";
@@ -201,26 +223,42 @@ namespace F1Racing.AI.Driving
             return null;
         }
 
-        /// <summary>Rolls out both cars in 2D track-relative coordinates (s, lateral, v) for one opponent response branch.</summary>
-        private static ResponseBranchForecast RolloutBranch(
+        /// <summary>Smooth longitudinal + lateral slipstream wake factor [0, 1] as a car pulls out of a rival's tow.</summary>
+        private static float SmoothWakeTow(float gapM, float selfSpeedMs, float absLatDeltaM)
+        {
+            if (gapM <= 0f || absLatDeltaM >= RaceRules.SlipstreamLateralM) return 0f;
+            float gapS = gapM / Mathf.Max(10f, selfSpeedMs);
+            if (gapS >= RaceRules.SlipstreamGapS) return 0f;
+            float longFactor = 1f - gapS / RaceRules.SlipstreamGapS;
+            float u = absLatDeltaM / RaceRules.SlipstreamLateralM;
+            float latFactor = 1f - u * u * (3f - 2f * u); // smoothstep wake fade 1 -> 0 across [0, 2.6 m]
+            return longFactor * latFactor;
+        }
+
+        /// <summary>Rolls out both cars in 2D track-relative coordinates (s, lateral, v) into <paramref name="branch"/>.</summary>
+        private static void RolloutBranchInto(
             in DuelSnapshot s,
             in ManeuverCandidate cand,
             OpponentResponse response,
             float weight,
-            in RolloutDynamics dyn)
+            in RolloutDynamics dyn,
+            ResponseBranchForecast branch)
         {
-            var branch = new ResponseBranchForecast
-            {
-                Response = response,
-                Weight = weight,
-                MinClearanceM = float.PositiveInfinity,
-                Valid = true,
-            };
+            branch.Reset(response, weight);
 
             float loopM = Mathf.Max(100f, s.LoopM);
             float horizonDistM = Mathf.Repeat(cand.HorizonM - s.SplineM, loopM);
             if (horizonDistM < 15f || horizonDistM > loopM * 0.5f) horizonDistM = Mathf.Clamp(s.SelfSpeedMs * 2.8f, 45f, 250f);
-            else horizonDistM = Mathf.Clamp(horizonDistM, 35f, 260f);
+            else horizonDistM = Mathf.Clamp(horizonDistM, 35f, 360f);
+
+            // Corner-phase thresholds anchored against BrakeInM so defending from 120-180 m out does not
+            // apply corner-exit speed penalties while still on the straight before the braking point.
+            bool hasUpcomingCorner = s.CornerSide != 0f && s.BrakeInM > 0f && s.BrakeInM < horizonDistM;
+            float defendApexS = Mathf.Max(horizonDistM * 0.48f, hasUpcomingCorner ? Mathf.Min(s.BrakeInM + 10f, horizonDistM * 0.78f) : 0f);
+            float oppSwitchS = Mathf.Max(horizonDistM * 0.52f, hasUpcomingCorner ? Mathf.Min(s.BrakeInM + 15f, horizonDistM * 0.80f) : 0f);
+            float oppExitS = Mathf.Max(horizonDistM * 0.50f, hasUpcomingCorner ? Mathf.Min(s.BrakeInM + 15f, horizonDistM * 0.80f) : 0f);
+            float selfSwitchS = Mathf.Max(horizonDistM * 0.55f, hasUpcomingCorner ? Mathf.Min(s.BrakeInM + 18f, horizonDistM * 0.82f) : 0f);
+            float selfSwitchExitS = Mathf.Max(horizonDistM * 0.60f, hasUpcomingCorner ? Mathf.Min(s.BrakeInM + 22f, horizonDistM * 0.85f) : 0f);
 
             // Initial states relative to self's start splineM (selfS = 0, oppS = GapM).
             float selfS = 0f;
@@ -231,6 +269,23 @@ namespace F1Racing.AI.Driving
             float oppLat = s.OpponentLateralM;
             float selfTargetSide = cand.TargetSide;
             bool selfLate = cand.LateBraking;
+
+            // Separate slipstream wake fade from persistent DRS drag reduction (symmetric for attacker & fast-closing chaser).
+            float baseSelfDrag = s.SelfDragScale > 0.1f ? s.SelfDragScale : 1f;
+            float baseOppDrag = dyn.OpponentDragScale > 0.1f ? dyn.OpponentDragScale : 1f;
+            float initTow = s.OpponentIsAhead ? SmoothWakeTow(s.GapM, s.SelfSpeedMs, Mathf.Abs(s.OpponentLateralM - s.SelfLateralM)) : 0f;
+            float drsLikely = Mathf.Clamp01((0.75f - baseSelfDrag) / 0.15f);
+            float towCutCoeff = Mathf.Lerp(0.42f, 0.16f, drsLikely);
+            float cleanAirSelfDrag = (baseSelfDrag < 1f && initTow > 0.05f)
+                ? Mathf.Clamp(baseSelfDrag / Mathf.Max(0.55f, 1f - towCutCoeff * initTow), baseSelfDrag, 1f)
+                : baseSelfDrag;
+
+            float initOppTow = !s.OpponentIsAhead ? SmoothWakeTow(-s.GapM, s.OpponentSpeedMs, Mathf.Abs(s.SelfLateralM - s.OpponentLateralM)) : 0f;
+            float oppDrsLikely = Mathf.Clamp01((0.75f - baseOppDrag) / 0.15f);
+            float oppTowCutCoeff = Mathf.Lerp(0.42f, 0.16f, oppDrsLikely);
+            float cleanAirOppDrag = (baseOppDrag < 0.99f && initOppTow > 0.05f)
+                ? Mathf.Clamp(baseOppDrag / Mathf.Max(0.55f, 1f - oppTowCutCoeff * initOppTow), baseOppDrag, 1f)
+                : baseOppDrag;
 
             // Determine opponent's lane, braking, and exit behavior under this response branch!
             ResolveOpponentBranchPolicy(s, cand, response, out float oppTargetSide, out bool oppLate, out float oppExitBoost, out float oppPaceScale, out bool oppSwitchesLate);
@@ -245,9 +300,9 @@ namespace F1Racing.AI.Driving
                 float selfAbsM = s.SplineM + selfS;
                 float oppAbsM = s.SplineM + oppS;
 
-                // Switchback maneuver: wait until past apex (~55% of horizon) then cut back onto the racing line for exit drive.
-                float activeSelfSide = (cand.Maneuver == Maneuver.Switchback && selfS > horizonDistM * 0.55f) ? 0f : selfTargetSide;
-                float activeOppSide = (oppSwitchesLate && oppS > horizonDistM * 0.52f) ? 0f : oppTargetSide;
+                // Switchback maneuver: wait until past apex then cut back onto the racing line for exit drive.
+                float activeSelfSide = (cand.Maneuver == Maneuver.Switchback && selfS > selfSwitchS) ? 0f : selfTargetSide;
+                float activeOppSide = (oppSwitchesLate && oppS > oppSwitchS) ? 0f : oppTargetSide;
 
                 float lineSelf = dyn.RacingLineOffset != null ? dyn.RacingLineOffset(selfAbsM) : 0f;
                 float lineOpp = dyn.RacingLineOffset != null ? dyn.RacingLineOffset(oppAbsM) : 0f;
@@ -265,18 +320,26 @@ namespace F1Racing.AI.Driving
                 float selfPlanV = dyn.SelfPlanSpeed(activeSelfSide, selfLate, selfAbsM) * Mathf.Clamp(cand.PaceScale, 0.5f, 1.0f);
                 float oppPlanV = dyn.OpponentPlanSpeed(activeOppSide, oppLate, oppAbsM) * oppPaceScale;
 
-                // Defending the tight inside of a corner compromises exit traction relative to the racing line.
-                if (cand.Maneuver == Maneuver.DefendInside && selfS > horizonDistM * 0.48f)
+                // Defending the tight inside of a corner compromises exit traction relative to the racing line (symmetric for both cars).
+                if (cand.Maneuver == Maneuver.DefendInside && selfS > defendApexS)
                     selfPlanV *= 0.94f;
+                if (s.OpponentIsAhead && s.CornerSide != 0f && Mathf.Approximately(activeOppSide, s.CornerSide) && oppS > defendApexS)
+                    oppPlanV *= 0.955f;
                 // Switchback exit traction advantage ONLY when actually cutting back from outside the corner onto the racing line.
-                if (cand.Maneuver == Maneuver.Switchback && s.CornerSide != 0f && Mathf.Approximately(cand.TargetSide, -s.CornerSide) && selfS > horizonDistM * 0.60f)
-                    selfPlanV *= 1.04f;
-                if (oppExitBoost > 1f && oppS > horizonDistM * 0.50f)
+                if (cand.Maneuver == Maneuver.Switchback && s.CornerSide != 0f && Mathf.Approximately(cand.TargetSide, -s.CornerSide) && selfS > selfSwitchExitS)
+                    selfPlanV *= 1.055f;
+                if (oppExitBoost > 1f && oppS > oppExitS)
                     oppPlanV *= oppExitBoost;
 
-                // Longitudinal integration using shared vehicle acceleration curve (incorporating DRS & tow drag delta!).
-                float selfDrag = s.SelfDragScale > 0.1f ? s.SelfDragScale : 1f;
-                float oppDrag = dyn.OpponentDragScale > 0.1f ? dyn.OpponentDragScale : 1f;
+                // Longitudinal integration using shared vehicle acceleration curve with smooth slipstream wake fade on pull-out!
+                float curTow = oppS > selfS ? SmoothWakeTow(oppS - selfS, selfV, Mathf.Abs(oppLat - selfLat)) : 0f;
+                float selfDrag = (baseSelfDrag < 1f && initTow > 0.05f)
+                    ? Mathf.Clamp(cleanAirSelfDrag * (1f - towCutCoeff * curTow), baseSelfDrag, 1f)
+                    : (baseSelfDrag >= 0.99f && curTow > 0.05f ? Mathf.Clamp(1f - 0.35f * curTow, 0.65f, 1f) : baseSelfDrag);
+                float curOppTow = selfS > oppS ? SmoothWakeTow(selfS - oppS, oppV, Mathf.Abs(selfLat - oppLat)) : 0f;
+                float oppDrag = (baseOppDrag < 0.99f && initOppTow > 0.05f)
+                    ? Mathf.Clamp(cleanAirOppDrag * (1f - oppTowCutCoeff * curOppTow), baseOppDrag, 1f)
+                    : baseOppDrag;
 
                 // Physical same-lane blocking matching DrivingSafetyFilter: a car staying directly behind a slower rival
                 // loses DRS, lifts throttle (aero coasting) below RacingHeadwayS (0.15 s) or LiftContactS (1.5 s),
@@ -357,8 +420,17 @@ namespace F1Racing.AI.Driving
                 float ds = Mathf.Abs(oppS - selfS);
                 float dLat = Mathf.Abs(oppLat - selfLat);
                 bool overlap = ds < CarHalfLengthM * 2f;
-                float clearance = overlap ? Mathf.Max(0f, dLat - CarHalfWidthM * 2f)
-                                          : Mathf.Sqrt(Mathf.Pow(Mathf.Max(0f, ds - CarHalfLengthM * 2f), 2f) + Mathf.Pow(Mathf.Max(0f, dLat - CarHalfWidthM * 2f), 2f));
+                float clearance;
+                if (overlap)
+                {
+                    clearance = Mathf.Max(0f, dLat - CarHalfWidthM * 2f);
+                }
+                else
+                {
+                    float gapLong = Mathf.Max(0f, ds - CarHalfLengthM * 2f);
+                    float gapSide = Mathf.Max(0f, dLat - CarHalfWidthM * 2f);
+                    clearance = Mathf.Sqrt(gapLong * gapLong + gapSide * gapSide);
+                }
                 branch.MinClearanceM = Mathf.Min(branch.MinClearanceM, clearance);
                 if (overlap && dLat < CarHalfWidthM * 2f + 0.35f) branch.InsufficientRoom = true;
             }
@@ -378,22 +450,22 @@ namespace F1Racing.AI.Driving
             if (!float.IsFinite(selfFinishT) || !float.IsFinite(oppFinishT))
             {
                 branch.Valid = false;
-                return branch;
+                return;
             }
 
             // Margin > 0 means self beats opponent to the horizon (ahead / retained lead); bounded against horizon edge artifacts.
             branch.ExitMarginS = Mathf.Clamp(oppFinishT - selfFinishT, -2.5f, 2.5f);
             branch.ExitSpeedAdvantageMs = Mathf.Clamp(selfFinishV - oppFinishV, -20f, 20f);
 
-            // Risk score combines proximity clearance, late-braking aggression, and overlap tightness.
+            // Risk score combines proximity clearance, late-braking aggression, outside-overlap washout risk, and overlap tightness.
             float clearanceRisk = branch.MinClearanceM < MinSafeClearanceM
                 ? Mathf.Clamp01((MinSafeClearanceM - branch.MinClearanceM) / MinSafeClearanceM) * 0.45f
                 : 0f;
             float boundaryRisk = branch.TrackBoundaryViolation ? 0.50f : 0f;
             float roomRisk = branch.InsufficientRoom ? 0.40f : 0f;
             float lateRisk = cand.LateBraking ? 0.05f : 0f;
-            branch.RiskScore = clearanceRisk + boundaryRisk + roomRisk + lateRisk;
-            return branch;
+            float outsideOverlapRisk = (cand.Maneuver == Maneuver.AttackOutside && branch.MinClearanceM < MinSafeClearanceM * 1.35f) ? 0.045f : 0f;
+            branch.RiskScore = clearanceRisk + boundaryRisk + roomRisk + lateRisk + outsideOverlapRisk;
         }
 
         private static void ResolveOpponentBranchPolicy(

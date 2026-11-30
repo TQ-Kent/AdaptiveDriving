@@ -100,6 +100,7 @@ namespace F1Racing.Race
         internal TrackLimitMonitor Limits;
         internal StraightWeavingMonitor Weaving;
         internal MovingUnderBrakingMonitor BrakingMove;
+        internal Rigidbody Body;
         internal Vector3 GridPosition;
         internal float SplineM = float.NaN, Lateral, Speed;
 
@@ -206,6 +207,8 @@ namespace F1Racing.Race
         private readonly float[] _detectTime = new float[RaceRules.Zones.Length];
         private readonly RaceEntry[] _detectCar = new RaceEntry[RaceRules.Zones.Length];
         private readonly List<(RaceEntry entry, float crossTime)> _zoneCrossings = new List<(RaceEntry, float)>(24);
+        private readonly StringBuilder _orderSb = new StringBuilder(256);
+        private float[] _prevMs;
         private float _prevRulesTime;
 
         public static RaceManager Create(IEnumerable<F1CarController> cars, float lapLength)
@@ -215,7 +218,7 @@ namespace F1Racing.Race
             rm._flags = FindAnyObjectByType<TrackFlagController>();
             foreach (F1CarController car in cars)
             {
-                var e = new RaceEntry { Car = car, Progress = car.GetComponent<TrackProgress>(), Driver = car.GetComponent<AIDriver>() };
+                var e = new RaceEntry { Car = car, Body = car.GetComponent<Rigidbody>(), Progress = car.GetComponent<TrackProgress>(), Driver = car.GetComponent<AIDriver>() };
                 car.DrsAllowed = false; // only RaceRules opens DRS during a race
                 if (e.Driver != null)
                 {
@@ -369,14 +372,16 @@ namespace F1Racing.Race
             CatmullRomSpline spline = null;
 
             // Pass 1: update positions/track limits and remember each car's previous splineM for chronological DRS detection.
-            var prevMs = new float[_entries.Count];
+            if (_prevMs == null || _prevMs.Length < _entries.Count)
+                _prevMs = new float[_entries.Count];
+            float[] prevMs = _prevMs;
             for (int idx = 0; idx < _entries.Count; idx++)
             {
                 RaceEntry e = _entries[idx];
                 spline ??= e.Progress.track.Spline;
                 prevMs[idx] = e.SplineM;
                 e.SplineM = Mathf.Repeat(e.Progress.LapDistance + F1TrackGenerator.StartLineDistance, _lapLength);
-                var rb = e.Car.GetComponent<Rigidbody>();
+                Rigidbody rb = e.Body != null ? e.Body : (e.Body = e.Car.GetComponent<Rigidbody>());
                 var here = spline.Samples[spline.FindNearestSampleIndex(rb.position)];
                 e.Lateral = Vector3.Dot(rb.position - here.Position, here.Right);
                 e.Speed = rb.linearVelocity.magnitude;
@@ -450,10 +455,11 @@ namespace F1Racing.Race
             }
 
             // Blue flag, yellow flag, slipstream, and FIA defending/weaving + moving-under-braking stewarding (shared for human & AI).
+            RacingLine sharedLine = _aiDrivers.Count > 0 ? _aiDrivers[0].Line : null;
             bool anyYellow = false;
             foreach (RaceEntry e in _entries)
             {
-                bool blue = false, yellow = false, closeChaser = false, closeBrakingRival = false;
+                bool blue = false, yellow = false, closeChaser = false, attackingAhead = false, closeBrakingRival = false;
                 float slip = 0f;
                 foreach (RaceEntry o in _entries)
                 {
@@ -463,6 +469,9 @@ namespace F1Racing.Race
                     // Slipstream (same rule for every car): o is ahead of e on the road, within SlipstreamGapS and roughly in line.
                     slip = Mathf.Max(slip, RaceRules.SlipstreamFactor(ahead / Mathf.Max(e.Speed, 10f), Mathf.Abs(o.Lateral - e.Lateral)));
                     if (behind > 0.5f && behind <= RaceRules.WeavingThreatGapM) closeChaser = true;
+                    // Actively attacking / battling a close car ahead: offensive pull-outs and merges are never defensive weaving (shared rule for human & AI).
+                    if (ahead > 0.5f && ahead <= RaceRules.WeavingAttackGapM && (ahead <= 25f || e.Speed >= o.Speed - 1.5f))
+                        attackingAhead = true;
                     if (behind <= RaceRules.BrakingMoveThreatGapM || ahead <= 6f) closeBrakingRival = true;
                     if (o.Progress.RaceProgress - e.Progress.RaceProgress > _lapLength * 0.5f && behind < Mathf.Max(o.Speed, 10f) * RaceRules.BlueFlagGapS)
                         blue = true;
@@ -479,8 +488,9 @@ namespace F1Racing.Race
                     if (spline != null && e.Progress.RaceProgress > RaceRules.SlipstreamOffAfterStartM && !float.IsNaN(e.SplineM))
                     {
                         float curv = spline.GetSampleAtDistance(e.SplineM).SignedCurvature;
-                        float relLat = e.Driver != null && e.Driver.Line != null ? e.Lateral - e.Driver.Line.OffsetAt(e.SplineM) : e.Lateral;
-                        if (e.Weaving.Step(relLat, curv, e.Speed, closeChaser))
+                        RacingLine refLine = e.Driver != null && e.Driver.Line != null ? e.Driver.Line : sharedLine;
+                        float relLat = refLine != null ? e.Lateral - refLine.OffsetAt(e.SplineM) : e.Lateral;
+                        if (e.Weaving.Step(relLat, curv, e.Speed, closeChaser, attackingAhead))
                         {
                             e.WeavingViolations++;
                             if (e.WeavingViolations == 1)
@@ -572,7 +582,7 @@ namespace F1Racing.Race
             foreach (RaceEntry e in _entries)
             {
                 if (!e.IsHuman || e.Finished) continue;
-                var rb = e.Car.GetComponent<Rigidbody>();
+                Rigidbody rb = e.Body != null ? e.Body : (e.Body = e.Car.GetComponent<Rigidbody>());
                 float speed = Vector3.Dot(rb.linearVelocity, rb.rotation * Vector3.forward);
                 VehicleCommand c = e.Car.Command;
                 _log.Telemetry(e.Name, e.Progress.Laps + 1, e.Progress.LapDistance, speed, float.PositiveInfinity,
@@ -582,7 +592,7 @@ namespace F1Racing.Race
 
         private void RecordInput(RaceEntry e)
         {
-            var rb = e.Car.GetComponent<Rigidbody>();
+            Rigidbody rb = e.Body != null ? e.Body : (e.Body = e.Car.GetComponent<Rigidbody>());
             CatmullRomSpline spline = e.Progress.track.Spline;
             var here = spline.Samples[spline.FindNearestSampleIndex(rb.position)];
             float lateral = Vector3.Dot(rb.position - here.Position, here.Right);
@@ -617,9 +627,9 @@ namespace F1Racing.Race
                 if (a.Finished != b.Finished) return a.Finished ? -1 : 1;
                 return a.TotalTime.CompareTo(b.TotalTime); // time penalties count in the classification
             });
-            var sb = new StringBuilder();
-            foreach (RaceEntry e in _order) sb.Append(e.Name).Append(' ');
-            string order = sb.ToString();
+            _orderSb.Clear();
+            foreach (RaceEntry e in _order) _orderSb.Append(e.Name).Append(' ');
+            string order = _orderSb.ToString();
             // Race 13: side-by-side cars swapped order every frame (8681 "passes" lines). Log an order only once it holds 1 s.
             if (order == _lastOrder) _pendingOrder = null;
             else if (order != _pendingOrder) { _pendingOrder = order; _pendingOrderAt = Time.time; }
