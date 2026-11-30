@@ -50,6 +50,8 @@ class TacticalDataset:
     run_ids: List[str]
     sources: List[str]       # "unity_ai_vs_ai" | "sim_ai_vs_ai"
     is_holdout: np.ndarray   # (N,) bool (strict bot-family holdout!)
+    quality_weights: Optional[np.ndarray] = None  # (N,) float32 in (0, 1]
+    unity_filter_stats: Optional[Dict[str, int]] = None
 
 
 @dataclass
@@ -67,11 +69,27 @@ class PaceDataset:
     train_rollout_sequences: List[Dict]
 
 
-def _load_unity_encounters(unity_logs_dir: Optional[str]) -> Tuple[List[np.ndarray], List[int], List[str], List[str], List[str], List[str]]:
-    """Ingests real AI-vs-AI encounter rows from Unity/Logs/encounters_archive/*.csv and tactical_encounters.csv (deduplicated)."""
-    xs, ys, fams, trks, runs, srcs = [], [], [], [], [], []
+def _load_unity_encounters(
+    unity_logs_dir: Optional[str],
+) -> Tuple[List[np.ndarray], List[int], List[str], List[str], List[str], List[str], List[float], Dict[str, int]]:
+    """Ingests real AI-vs-AI encounter rows from Unity/Logs/encounters_archive/*.csv and tactical_encounters.csv.
+
+    Applies principled artifact filtering (stopped/resetting cars, non-finite values, impossible gaps) while
+    retaining all valid real Unity encounters with soft per-row quality weights so passive retreating straights
+    and noisy off-track aborts do not drown out high-signal close-quarters corner duels.
+    """
+    xs, ys, fams, trks, runs, srcs, quals = [], [], [], [], [], [], []
+    stats = {
+        "total_unique_rows": 0,
+        "kept_rows": 0,
+        "filtered_low_speed": 0,
+        "filtered_invalid": 0,
+        "attenuated_passive_straight": 0,
+        "attenuated_offtrack_or_override": 0,
+        "attenuated_passive_abort": 0,
+    }
     if not unity_logs_dir:
-        return xs, ys, fams, trks, runs, srcs
+        return xs, ys, fams, trks, runs, srcs, quals, stats
 
     csv_paths: List[Tuple[str, str]] = []
     archive_dir = os.path.join(unity_logs_dir, "encounters_archive")
@@ -95,11 +113,20 @@ def _load_unity_encounters(unity_logs_dir: Optional[str]) -> Tuple[List[np.ndarr
                 dedup_key = (row.get("encounter_id", ""), row.get("t", ""), row.get("driver_id", ""), row.get("opponent_id", ""))
                 if dedup_key in seen_keys:
                     continue
+                seen_keys.add(dedup_key)
+                stats["total_unique_rows"] += 1
                 try:
                     self_v = float(row["self_speed_ms"])
-                    if self_v < 10.0:
+                    opp_v = float(row["opp_speed_ms"])
+                    gap_m = float(row["gap_m"])
+                    closing_ms = float(row["closing_ms"])
+                    if self_v < 10.0 or opp_v < 10.0:
+                        stats["filtered_low_speed"] += 1
                         continue  # skip stopped/reset-artifact rows
-                    supp = int(row.get("style_support", 0))
+                    if abs(gap_m) > 65.0:
+                        stats["filtered_invalid"] += 1
+                        continue
+                    supp = int(row.get("style_support", 0) or 0)
                     unc = 1.0 / (1.0 + max(0, supp) * 0.35)
                     style_p = [
                         float(row["style_p_hold"]), float(row["style_p_defend"]),
@@ -110,10 +137,10 @@ def _load_unity_encounters(unity_logs_dir: Optional[str]) -> Tuple[List[np.ndarr
                     maneuver = row.get("proposed_maneuver") or row.get("executed_maneuver", "HoldLine")
                     feat = encode_tactical_features(
                         opponent_is_ahead=(row["opponent_is_ahead"] == "1"),
-                        gap_m=float(row["gap_m"]),
+                        gap_m=gap_m,
                         self_speed_ms=self_v,
-                        opp_speed_ms=float(row["opp_speed_ms"]),
-                        closing_ms=float(row["closing_ms"]),
+                        opp_speed_ms=opp_v,
+                        closing_ms=closing_ms,
                         self_side=float(row["self_side"]),
                         opp_side=float(row["opp_side"]),
                         corner_side=float(row["corner_side"]),
@@ -126,18 +153,107 @@ def _load_unity_encounters(unity_logs_dir: Optional[str]) -> Tuple[List[np.ndarr
                         late_braking=(row["late_braking"] == "1"),
                         maneuver=maneuver,
                     )
+                    safety_ov = float(row.get("safety_override_s", "0") or 0.0)
                 except (KeyError, ValueError):
+                    stats["filtered_invalid"] += 1
                     continue
                 if not np.all(np.isfinite(feat)):
+                    stats["filtered_invalid"] += 1
                     continue
-                seen_keys.add(dedup_key)
+
+                # Soft quality weighting: preserve every valid real Unity row (keeping support bounds intact!)
+                # while gently attenuating passive non-closing straight rows and noisy off-track/S-bend aborts.
+                q = 1.0
+                if maneuver == "PassStraight" and gap_m > 38.0 and closing_ms < -2.0 and obs == "HoldLine":
+                    q *= 0.35
+                    stats["attenuated_passive_straight"] += 1
+                if row.get("had_off_track") == "1" or safety_ov > 0.8:
+                    q *= 0.50
+                    stats["attenuated_offtrack_or_override"] += 1
+                if row.get("aborted") == "1" and obs == "HoldLine" and row.get("abort_reason") == "fast S-bend":
+                    q *= 0.65
+                    stats["attenuated_passive_abort"] += 1
+
                 xs.append(feat)
                 ys.append(resp_to_idx[obs])
                 fams.append("UnityAI_" + row.get("opponent_id", "unknown"))
                 trks.append(row.get("track_id", "MonzaScaled"))
                 runs.append(run_tag)
                 srcs.append("unity_ai_vs_ai")
-    return xs, ys, fams, trks, runs, srcs
+                quals.append(float(q))
+                stats["kept_rows"] += 1
+    return xs, ys, fams, trks, runs, srcs, quals, stats
+
+
+def compute_domain_class_weights(
+    y: np.ndarray,
+    sources: Sequence[str],
+    indices: np.ndarray,
+    quality_weights: Optional[np.ndarray] = None,
+    num_classes: int = 5,
+    unity_domain_share: float = 0.20,
+    unity_inv_sqrt_power: float = 0.5,
+    sim_inv_sqrt_power: float = 0.0,
+    max_class_boost: float = 4.5,
+) -> np.ndarray:
+    """Principled inverse-sqrt class/domain reweighting fitted strictly on `indices` (zero val/holdout leakage).
+
+    Prevents heavily skewed real Unity logs (94.6% HoldLine) from drowning out minority tactical reactions
+    (DefendInside, LateBrake, Switchback, YieldBackOut) while preserving all real Unity rows and maintaining
+    well-calibrated conditional probabilities.
+    """
+    idx = np.asarray(indices, dtype=np.int64)
+    n = len(idx)
+    if n == 0:
+        return np.zeros(0, dtype=np.float32)
+
+    y_sub = np.asarray(y[idx], dtype=np.int64)
+    q_sub = (
+        np.asarray(quality_weights[idx], dtype=np.float64)
+        if quality_weights is not None
+        else np.ones(n, dtype=np.float64)
+    )
+    is_unity = np.asarray([sources[i] == "unity_ai_vs_ai" for i in idx], dtype=bool)
+    is_sim = ~is_unity
+
+    weights = np.ones(n, dtype=np.float64)
+
+    def _domain_class_factors(mask: np.ndarray, power: float) -> np.ndarray:
+        factors = np.ones(num_classes, dtype=np.float64)
+        if power <= 0.0 or not np.any(mask):
+            return factors
+        counts = np.zeros(num_classes, dtype=np.float64)
+        for c in range(num_classes):
+            counts[c] = float(np.sum(q_sub[mask & (y_sub == c)]))
+        present = counts > 0.0
+        if not np.any(present):
+            return factors
+        ref_count = float(np.mean(counts[present]))
+        for c in range(num_classes):
+            if counts[c] > 0.0:
+                factors[c] = float(np.clip((ref_count / counts[c]) ** power, 0.25, max_class_boost))
+        return factors
+
+    if np.any(is_unity):
+        u_factors = _domain_class_factors(is_unity, unity_inv_sqrt_power)
+        weights[is_unity] = q_sub[is_unity] * u_factors[y_sub[is_unity]]
+    if np.any(is_sim):
+        s_factors = _domain_class_factors(is_sim, sim_inv_sqrt_power)
+        weights[is_sim] = q_sub[is_sim] * s_factors[y_sub[is_sim]]
+
+    # Normalize Unity vs Sim total weight to the target domain share so neither domain overwhelms the other
+    if np.any(is_unity) and np.any(is_sim):
+        u_sum = float(np.sum(weights[is_unity]))
+        s_sum = float(np.sum(weights[is_sim]))
+        share = float(np.clip(unity_domain_share, 0.02, 0.80))
+        if u_sum > 0.0 and s_sum > 0.0:
+            weights[is_unity] *= (share * n) / u_sum
+            weights[is_sim] *= ((1.0 - share) * n) / s_sum
+
+    mean_w = float(np.mean(weights))
+    if mean_w > 0.0:
+        weights /= mean_w
+    return weights.astype(np.float32)
 
 
 def build_tactical_dataset(
@@ -147,7 +263,7 @@ def build_tactical_dataset(
 ) -> TacticalDataset:
     """Generates AI-vs-AI self-play + bot duel encounters merged with any live Unity AI-vs-AI encounters."""
     rng = np.random.default_rng(seed)
-    xs, ys, fams, trks, runs, srcs = _load_unity_encounters(unity_logs_dir)
+    xs, ys, fams, trks, runs, srcs, quals, u_stats = _load_unity_encounters(unity_logs_dir)
     holdout_flags = [False] * len(xs)
 
     neutral_prior = np.array([1.8, 1.1, 0.9, 0.7, 0.5], dtype=np.float64)
@@ -223,6 +339,7 @@ def build_tactical_dataset(
                 trks.append(circuit.track_id)
                 runs.append(run_id)
                 srcs.append("sim_ai_vs_ai")
+                quals.append(1.0)
                 holdout_flags.append(bot.holdout)
 
                 # Update Bayesian posterior strictly from observed reality (mirroring PlayerStyleEstimator)
@@ -241,6 +358,8 @@ def build_tactical_dataset(
         run_ids=runs,
         sources=srcs,
         is_holdout=np.asarray(holdout_flags, dtype=bool),
+        quality_weights=np.asarray(quals, dtype=np.float32),
+        unity_filter_stats=u_stats,
     )
 
 
@@ -251,6 +370,8 @@ def build_pace_dataset(
 ) -> PaceDataset:
     """Generates T02/T03/T04 synthetic weekend pace sequences with cold-start masking & strict holdouts."""
     rng = np.random.default_rng(seed)
+    # Independent RNG for training-only heteroscedastic noise/drift domain randomization so holdout runs stay 100% untouched!
+    aug_rng = np.random.default_rng(seed + 9999)
     xs, ys, fams, trks, runs, n_cleans, holdouts = [], [], [], [], [], [], []
     rollout_sequences: List[Dict] = []
     train_rollout_sequences: List[Dict] = []
@@ -269,15 +390,27 @@ def build_pace_dataset(
             track_fam_start = int(rng.integers(0, 16))
             n_laps = 10
 
+            # Training-only realistic driver heterogeneity (consistency, learning, fatigue) so M01 learns
+            # true heteroscedastic variance = f(pace_variation, n_clean) rather than collapsing to constant std.
+            if not is_hold:
+                noise_mult = float(np.clip(np.exp(aug_rng.normal(0.0, 0.24)), 0.65, 1.80))
+                eff_noise_std = bot.lap_noise_std * noise_mult
+                eff_learning = bot.learning_rate_per_lap + float(aug_rng.normal(0.0, 0.0018))
+                eff_drift = bot.pace_drift_per_lap + float(aug_rng.normal(0.0, 0.0012))
+            else:
+                eff_noise_std = bot.lap_noise_std
+                eff_learning = bot.learning_rate_per_lap
+                eff_drift = bot.pace_drift_per_lap
+
             # Generate true underlying clean lap trajectory (with learning, drift, and correlated noise)
             true_clean_norms = []
             traffic_flags = []
             quali_flags = []
             corr_err = 0.0
             for lap in range(n_laps):
-                corr_err = 0.35 * corr_err + float(rng.normal(0.0, bot.lap_noise_std))
-                learning = bot.learning_rate_per_lap * min(lap, 6)
-                drift = bot.pace_drift_per_lap * max(0, lap - 4)
+                corr_err = 0.35 * corr_err + float(rng.normal(0.0, eff_noise_std))
+                learning = eff_learning * min(lap, 6)
+                drift = eff_drift * max(0, lap - 4)
                 is_quali = (lap == 3)
                 is_traffic = bool((not is_quali) and (rng.random() < 0.25))
                 quali_gain = -0.008 if is_quali else 0.0

@@ -11,6 +11,10 @@ unity command script recompile_status 2>&1 | grep -q "failed: true" && { echo "C
 unity command editor.playmode start >/dev/null
 for i in $(seq 1 40); do r=$(unity command script eval "return UnityEditor.EditorApplication.isPlaying && UnityEngine.Object.FindAnyObjectByType<F1Racing.Race.RaceManager>() != null;" 2>/dev/null | tail -1); [ "$r" = "true" ] && break; sleep 2; done
 [ "$r" = "true" ] || { echo "PLAY MODE DID NOT START"; exit 1; }
+if [ -n "$1" ]; then # optional tactical mode (TacticalVariant name), applied by reloading the scene like the menu button
+  unity command script eval "F1Racing.Race.RaceSettings.TacticalMode = F1Racing.AI.Driving.TacticalVariant.$1; F1Racing.UI.GameModeManager.ReloadScene(); return \"mode $1\";" 2>&1 | tail -1
+  sleep 4
+fi
 sleep 2
 echo "$(unity command script eval "UnityEngine.Object.FindAnyObjectByType<F1Racing.Race.RaceManager>().StartCountdown(); return \"started\";" 2>&1 | tail -1)"
 start=$(date +%s)

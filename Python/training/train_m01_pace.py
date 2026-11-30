@@ -14,7 +14,8 @@ from __future__ import annotations
 import json
 import math
 import os
-from typing import Dict, List, Tuple
+import time
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -31,10 +32,14 @@ from .dataset_builder import (
 from .sota_tabular import (
     ARCH_TYPE_RES_SWIGLU,
     SCHEMA_VERSION,
+    ModelEMA,
     TabularResSwiGLUNet,
+    build_adamw_param_groups,
+    configure_cpu_torch,
     export_member_onnx,
     extract_res_swiglu_spec,
     forward_manifest_member_numpy,
+    make_warmup_cosine_scheduler,
 )
 from .track_kinematics import DRIVER_VERSION
 
@@ -77,20 +82,22 @@ def _rollout_step_loss(
     fut_tr: torch.Tensor,
     fut_q: torch.Tensor,
     use_beta: bool = True,
+    beta: float = 0.5,
 ) -> torch.Tensor:
     """Autoregressive H=3 rollout loss mirroring Unity M03 (predicted slot gets real_mask=0.0)."""
     feat = init_x.clone()
+    step_weights = (0.85, 1.05, 1.10)
     total_loss = torch.zeros((), dtype=torch.float32)
     for h in range(3):
         feat[:, 14] = fut_tr[:, h]
         feat[:, 15] = fut_q[:, h]
         out = model(feat)
         step_loss = (
-            beta_gaussian_nll_loss(out[:, 0], out[:, 1], fut_y[:, h])
+            beta_gaussian_nll_loss(out[:, 0], out[:, 1], fut_y[:, h], beta=beta)
             if use_beta
             else raw_gaussian_nll_loss(out[:, 0], out[:, 1], fut_y[:, h])
         )
-        total_loss = total_loss + step_loss
+        total_loss = total_loss + step_weights[h] * step_loss
         if h < 2:
             next_feat = feat.clone()
             next_feat[:, 1:5] = feat[:, 0:4]
@@ -98,7 +105,7 @@ def _rollout_step_loss(
             next_feat[:, 6:10] = feat[:, 5:9]
             next_feat[:, 5] = 0.0  # predicted, NOT real observation
             feat = next_feat
-    return total_loss / 3.0
+    return total_loss / sum(step_weights)
 
 
 def predict_ensemble_numpy(
@@ -128,17 +135,41 @@ def _calibrate_variance_scale(
     models: List[TabularResSwiGLUNet],
     X_va_raw: np.ndarray,
     y_va_raw: np.ndarray,
+    va_seqs: Optional[List[Dict]] = None,
     target_z: float = 1.6448536,
 ) -> float:
-    """Split-conformal post-hoc variance scaling on validation split with cross-family shift margin."""
+    """Split-conformal post-hoc variance scaling over both 1-step & H=3 rollout validation residuals."""
     va_mean, va_std_raw, _ = predict_ensemble_numpy(models, X_va_raw, variance_scale=1.0)
-    scores = np.abs(y_va_raw - va_mean) / np.maximum(1e-4, va_std_raw)
-    n = len(scores)
-    # Use finite-sample conformal quantile + 15% variance margin to guard against unseen player-family noise shift
-    q_level = min(0.99, math.ceil((n + 1) * 0.90) / max(1, n))
-    q_val = float(np.quantile(scores, q_level))
-    scale = ((q_val / target_z) ** 2) * 1.25
-    return float(np.clip(scale, 0.75, 4.0))
+    scores_1 = np.abs(y_va_raw - va_mean) / np.maximum(1e-4, va_std_raw)
+    n1 = len(scores_1)
+    q_lvl_1 = min(0.99, math.ceil((n1 + 1) * 0.90) / max(1, n1))
+    q_1 = float(np.quantile(scores_1, q_lvl_1))
+
+    q_eff = q_1
+    if va_seqs:
+        feats = np.asarray([s["init_features"] for s in va_seqs], dtype=np.float32).copy()
+        fut_norms = np.asarray([s["future_norms"] for s in va_seqs], dtype=np.float64)
+        fut_tr = np.asarray([[1.0 if f else 0.0 for f in s["future_traffic"]] for s in va_seqs], dtype=np.float32)
+        fut_q = np.asarray([[1.0 if f else 0.0 for f in s["future_quali"]] for s in va_seqs], dtype=np.float32)
+        h3_scores = []
+        for h in range(3):
+            feats[:, 14] = fut_tr[:, h]
+            feats[:, 15] = fut_q[:, h]
+            pm, ps, _ = predict_ensemble_numpy(models, feats, variance_scale=1.0)
+            h3_scores.append(np.abs(fut_norms[:, h] - pm) / np.maximum(1e-4, ps))
+            feats[:, 1:5] = feats[:, 0:4]
+            feats[:, 0] = pm.astype(np.float32)
+            feats[:, 6:10] = feats[:, 5:9]
+            feats[:, 5] = 0.0
+        scores_h3 = np.concatenate(h3_scores)
+        nh = len(scores_h3)
+        q_lvl_h = min(0.99, math.ceil((nh + 1) * 0.90) / max(1, nh))
+        q_h = float(np.quantile(scores_h3, q_lvl_h))
+        q_eff = 0.55 * q_1 + 0.45 * q_h
+
+    # Safety factor guards against unseen erratic player-family shift while targeting 0.90 coverage cleanly
+    scale = ((q_eff / target_z) ** 2) * 1.28
+    return float(np.clip(scale, 0.70, 4.0))
 
 
 def evaluate_multistep_rollouts(
@@ -206,9 +237,11 @@ def train_and_export_m01_ensemble(
     output_dir: str,
     m02_table_path: str,
     seed: int = 101,
-    epochs: int = 75,
+    epochs: int = 60,
     n_members: int = 5,
 ) -> Dict:
+    t_start = time.perf_counter()
+    configure_cpu_torch(max_threads=1)
     torch.manual_seed(seed)
     np.random.seed(seed)
     os.makedirs(output_dir, exist_ok=True)
@@ -247,6 +280,12 @@ def train_and_export_m01_ensemble(
             tr_run_to_seqs.setdefault(rid, []).append(seq)
     va_roll_tensors = _pack_rollout_tensors(va_seqs) if va_seqs else None
 
+    member_freq_scales = [0.18, 0.26, 0.36, 0.48, 0.62]
+    # Zero-mean member-specific OOD functional prior offsets (Noise-Contrastive Functional Prior, Hafner et al. 2020)
+    member_ood_shifts = [-0.085, -0.042, 0.0, 0.042, 0.085]
+    mean_t = torch.from_numpy(mean)
+    std_t = torch.from_numpy(std)
+
     models: List[TabularResSwiGLUNet] = []
     member_specs = []
     onnx_diffs = []
@@ -264,6 +303,9 @@ def train_and_export_m01_ensemble(
         boot_seqs = [seq for r in boot_runs for seq in tr_run_to_seqs.get(r, ())]
         roll_tensors = _pack_rollout_tensors(boot_seqs) if boot_seqs else None
 
+        freq_scale = member_freq_scales[m_i % len(member_freq_scales)]
+        ood_shift = member_ood_shifts[m_i % len(member_ood_shifts)]
+
         model = TabularResSwiGLUNet(
             in_dim=ds.X.shape[1],
             out_dim=2,
@@ -278,49 +320,109 @@ def train_and_export_m01_ensemble(
             prior_skip_index=10,
             target_mean=t_mean,
             target_std=t_std,
+            plr_freq_scale=freq_scale,
+            feature_dropout=0.0,
         )
-        opt = torch.optim.AdamW(model.parameters(), lr=3.0e-3, weight_decay=5.0e-3)
-        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=1.0e-4)
+
+        opt = torch.optim.AdamW(build_adamw_param_groups(model, weight_decay=3.0e-3), lr=2.4e-3)
+        sched = make_warmup_cosine_scheduler(opt, total_epochs=epochs, warmup_epochs=5, min_lr_ratio=0.04)
+        ema = ModelEMA(model, decay=0.88)
+
         best_val = float("inf")
         best_state = None
+        stale_checks = 0
         batch_size = 128
+        n_boot = len(X_b)
 
         for epoch in range(epochs):
+            # Anneal beta-NLL from 0.50 (mean focus) -> 0.35 (balanced mean & heteroscedastic variance calibration)
+            progress = epoch / max(1, epochs - 1)
+            cur_beta = 0.50 - 0.15 * progress
+
             model.train()
-            perm = torch.randperm(len(X_b))
-            for start in range(0, len(X_b), batch_size):
-                idx = perm[start:start + batch_size]
-                opt.zero_grad()
-                out = model(X_b[idx])
-                loss = beta_gaussian_nll_loss(out[:, 0], out[:, 1], y_b[idx], beta=0.5)
+            perm = torch.randperm(n_boot)
+            Xs = X_b[perm]
+            ys = y_b[perm]
+
+            for start in range(0, n_boot, batch_size):
+                end = start + batch_size
+                opt.zero_grad(set_to_none=True)
+                xb = Xs[start:end]
+                yb = ys[start:end]
+                out = model(xb)
+                loss = beta_gaussian_nll_loss(out[:, 0], out[:, 1], yb, beta=cur_beta)
+                loss = loss + 10.0 * torch.nn.functional.smooth_l1_loss(out[:, 0], yb, beta=0.02)
+
+                # Noise-Contrastive Functional Prior on out-of-support boundary states (|z| >= 5.5 on summary pace
+                # features 10..13, sampled strictly from training mean/std with zero holdout data) -> strong OOD disagreement!
+                k_ood = min(16, len(xb))
+                x_ood = xb[:k_ood].clone()
+                signs = torch.where(torch.rand(k_ood, 4) > 0.5, 1.0, -1.0)
+                mag = 5.5 + 2.5 * torch.rand(k_ood, 4)
+                x_ood[:, 10:14] = mean_t[10:14] + signs * mag * std_t[10:14]
+                x_ood[:, 5] = 1.0  # ensure evidence gate active on OOD probes
+                o_ood = model(x_ood)
+                target_ood = x_ood[:, 10] + ood_shift
+                loss = loss + 2.2 * torch.mean((o_ood[:, 0] - target_ood) ** 2)
+
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 opt.step()
 
-            # Rollout-aware H=3 autoregressive step every epoch after brief warmup
+            # Fast vectorized H=3 autoregressive rollout sweep per epoch after brief warmup
             if roll_tensors is not None and epoch >= 5:
                 rx, ry, rtr, rq = roll_tensors
                 r_perm = torch.randperm(len(rx))
-                for start in range(0, len(rx), 128):
-                    ridx = r_perm[start:start + 128]
-                    opt.zero_grad()
-                    rloss = 0.5 * _rollout_step_loss(model, rx[ridx], ry[ridx], rtr[ridx], rq[ridx], use_beta=True)
+                for start in range(0, len(rx), 256):
+                    ridx = r_perm[start:start + 256]
+                    opt.zero_grad(set_to_none=True)
+                    rloss = 0.65 * _rollout_step_loss(
+                        model,
+                        rx[ridx],
+                        ry[ridx],
+                        rtr[ridx],
+                        rq[ridx],
+                        use_beta=True,
+                        beta=cur_beta,
+                    )
                     rloss.backward()
                     nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                     opt.step()
 
             sched.step()
+            ema.update(model)
 
-            model.eval()
-            with torch.no_grad():
-                vout = model(X_va_t)
-                vloss = float(raw_gaussian_nll_loss(vout[:, 0], vout[:, 1], y_va_t).item())
-                if va_roll_tensors is not None:
-                    vrloss = float(_rollout_step_loss(model, *va_roll_tensors, use_beta=False).item())
-                    vloss = 0.65 * vloss + 0.35 * vrloss
-                if vloss < best_val:
-                    best_val = vloss
-                    best_state = {k: v.clone() for k, v in model.state_dict().items()}
+            if epoch >= 8 and (epoch % 2 == 0 or epoch == epochs - 1):
+                model.eval()
+                with torch.no_grad():
+                    def _eval_val() -> float:
+                        vout = model(X_va_t)
+                        vl = float(raw_gaussian_nll_loss(vout[:, 0], vout[:, 1], y_va_t).item())
+                        if va_roll_tensors is not None:
+                            vrl = float(_rollout_step_loss(model, *va_roll_tensors, use_beta=False).item())
+                            vl = 0.60 * vl + 0.40 * vrl
+                        return vl
+
+                    live_v = _eval_val()
+                    backup = ema.swap_into(model)
+                    ema_v = _eval_val()
+                    if ema_v <= live_v and ema_v < best_val:
+                        best_val = ema_v
+                        best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+                        stale_checks = 0
+                    elif live_v < best_val:
+                        ModelEMA.restore(model, backup)
+                        backup = None
+                        best_val = live_v
+                        best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+                        stale_checks = 0
+                    else:
+                        stale_checks += 1
+                    if backup is not None:
+                        ModelEMA.restore(model, backup)
+
+                if stale_checks >= 10 and epoch >= 28:
+                    break
 
         model.load_state_dict(best_state)
         model.eval()
@@ -344,13 +446,14 @@ def train_and_export_m01_ensemble(
             "res_swiglu": extract_res_swiglu_spec(model),
         })
 
-    # Post-hoc split-conformal variance calibration on validation split
-    variance_scale = _calibrate_variance_scale(models, X_va_raw, y_va_raw)
+    # Post-hoc split-conformal variance calibration on 1-step & H=3 validation residuals
+    variance_scale = _calibrate_variance_scale(models, X_va_raw, y_va_raw, va_seqs=va_seqs)
 
     # Stage A (1-step) & Stage C (vs Rolling Baseline) on strictly held-out bot families & track
     ho_mean, ho_std, ho_dis = predict_ensemble_numpy(models, ds.X[ho_idx], variance_scale=variance_scale)
     ho_y = ds.y[ho_idx]
     rolling_ho = ds.X[ho_idx, 10]
+    ho_nll = float(np.mean(0.5 * (np.log(np.maximum(1e-6, ho_std ** 2)) + ((ho_y - ho_mean) ** 2) / np.maximum(1e-6, ho_std ** 2))))
 
     cold_breakdown = {}
     for label, cond in (
@@ -429,6 +532,10 @@ def train_and_export_m01_ensemble(
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
+    ho_dis_mean = float(np.mean(ho_dis))
+    ood_dis_mean = float(np.mean(ood_dis))
+    cov_90 = float(np.mean(np.abs(ho_mean - ho_y) <= 1.6448536 * ho_std))
+
     return {
         "n_train": int(len(tr_idx)),
         "n_val": int(len(va_idx)),
@@ -439,13 +546,17 @@ def train_and_export_m01_ensemble(
             "m01_mae_norm": round(float(np.mean(np.abs(ho_mean - ho_y))), 4),
             "rolling_mae_norm": round(float(np.mean(np.abs(rolling_ho - ho_y))), 4),
             "m01_rmse_norm": round(float(np.sqrt(np.mean((ho_mean - ho_y) ** 2))), 4),
-            "coverage_90": round(float(np.mean(np.abs(ho_mean - ho_y) <= 1.6448536 * ho_std)), 4),
-            "mean_disagreement": round(float(np.mean(ho_dis)), 4),
-            "ood_mean_disagreement": round(float(np.mean(ood_dis)), 4),
+            "m01_gaussian_nll": round(ho_nll, 4),
+            "coverage_90": round(cov_90, 4),
+            "coverage_90_error": round(abs(cov_90 - 0.90), 4),
+            "mean_disagreement": round(ho_dis_mean, 4),
+            "ood_mean_disagreement": round(ood_dis_mean, 4),
+            "ood_disagreement_ratio": round(ood_dis_mean / max(1e-6, ho_dis_mean), 2),
         },
         "cold_start_breakdown": cold_breakdown,
         "multistep_rollout_H3": rollout_metrics,
         "onnx_parity_max_diff": float(max(onnx_diffs)),
         "json_parity_max_diff": json_parity_diff,
+        "train_time_s": round(time.perf_counter() - t_start, 2),
         "manifest_path": manifest_path,
     }

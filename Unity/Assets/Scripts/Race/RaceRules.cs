@@ -30,9 +30,11 @@ namespace F1Racing.Race
         public const float JumpStartM = 0.5f, JumpStartPenaltyS = 5f;
         public const float BlueFlagGapS = 1.0f;
         public const float YellowStoppedMs = 4f, YellowWarnAheadM = 250f;
-        // FIA ISC Appendix L Ch. IV §2: defending/weaving on a straight (max 1 defensive move) & moving under braking.
+        // FIA ISC Appendix L Ch. IV §2: defending/weaving on a straight (1 defensive move + legal return) & moving under braking.
         public const float WeavingThreatGapM = 35f;
+        public const float WeavingAttackGapM = 40f;
         public const float WeavingMinSwingM = 1.8f;
+        public const float WeavingOppositeSideM = 1.6f;
         public const float WeavingStraightCurv = 0.004f;
         public const float WeavingMinSpeedMs = 35f;
         public const float WeavingPenaltyS = 5f;
@@ -124,8 +126,10 @@ namespace F1Racing.Race
     /// <summary>
     /// FIA ISC Appendix L Ch. IV §2(b) monitor: "Defending &amp; Weaving on a Straight".
     /// Tracks lateral direction changes relative to the racing line on a straight while a rival is within
-    /// <see cref="RaceRules.WeavingThreatGapM"/> behind. 1 defensive move is legal; 2+ direction reversals on the
-    /// same straight triggers a weaving infringement (once per straight).
+    /// <see cref="RaceRules.WeavingThreatGapM"/> behind and the car is not actively attacking a close car ahead.
+    /// 1 defensive move off the racing line + 1 legal return to the racing line is permitted; true defensive
+    /// weaving (&gt;= 3 direction reversals on the same straight, OR crossing from one side of the racing line
+    /// to the opposite side defensively) triggers an infringement (at most once per straight).
     /// </summary>
     public struct StraightWeavingMonitor
     {
@@ -133,22 +137,31 @@ namespace F1Racing.Race
         private float _anchorLat;
         private int _lastDir;
         private int _moves;
+        private int _claimedSide;
         private bool _flaggedThisStraight;
 
         public int MovesOnCurrentStraight => _active ? _moves : 0;
 
         /// <summary>
-        /// Updates state for one step; returns true on the step an illegal 2nd direction change (weaving) occurs.
-        /// <paramref name="relLatM"/> is lateral offset from the racing line (or track centre).
+        /// Backward-compatible 4-arg overload (defaults <c>isAttackingAhead = false</c>).
         /// </summary>
-        public bool Step(float relLatM, float curvature, float speedMs, bool hasCloseChaser)
+        public bool Step(float relLatM, float curvature, float speedMs, bool hasCloseChaser) =>
+            Step(relLatM, curvature, speedMs, hasCloseChaser, false);
+
+        /// <summary>
+        /// Updates state for one step; returns true on the step an illegal defensive weaving infringement occurs.
+        /// <paramref name="relLatM"/> is lateral offset from the racing line (or track centre).
+        /// When <paramref name="isAttackingAhead"/> is true, offensive pull-outs and merges are never flagged.
+        /// </summary>
+        public bool Step(float relLatM, float curvature, float speedMs, bool hasCloseChaser, bool isAttackingAhead)
         {
             bool onStraight = Mathf.Abs(curvature) < RaceRules.WeavingStraightCurv && speedMs >= RaceRules.WeavingMinSpeedMs;
-            if (!onStraight || !hasCloseChaser)
+            if (!onStraight || !hasCloseChaser || isAttackingAhead)
             {
                 _active = false;
                 _lastDir = 0;
                 _moves = 0;
+                _claimedSide = 0;
                 _flaggedThisStraight = false;
                 return false;
             }
@@ -158,9 +171,15 @@ namespace F1Racing.Race
                 _anchorLat = relLatM;
                 _lastDir = 0;
                 _moves = 0;
+                _claimedSide = Mathf.Abs(relLatM) >= RaceRules.WeavingOppositeSideM ? (relLatM > 0f ? 1 : -1) : 0;
                 _flaggedThisStraight = false;
                 return false;
             }
+
+            // Advance extreme anchor while continuing in the same lateral direction so gradual motion
+            // tracks the true turnaround peak rather than stalling at the first threshold crossing.
+            if (_lastDir != 0 && (relLatM - _anchorLat) * _lastDir > 0f)
+                _anchorLat = relLatM;
 
             float delta = relLatM - _anchorLat;
             if (Mathf.Abs(delta) >= RaceRules.WeavingMinSwingM)
@@ -171,17 +190,27 @@ namespace F1Racing.Race
                     _moves++;
                     _lastDir = dir;
                     _anchorLat = relLatM;
-                    if (_moves >= 2 && !_flaggedThisStraight)
-                    {
-                        _flaggedThisStraight = true;
-                        return true;
-                    }
                 }
                 else
                 {
-                    // Continuing in the same direction updates the anchor extreme.
                     _anchorLat = relLatM;
                 }
+            }
+
+            bool crossedOppositeSide = false;
+            if (Mathf.Abs(relLatM) >= RaceRules.WeavingOppositeSideM)
+            {
+                int side = relLatM > 0f ? 1 : -1;
+                if (_claimedSide == 0)
+                    _claimedSide = side;
+                else if (side != _claimedSide)
+                    crossedOppositeSide = true;
+            }
+
+            if (!_flaggedThisStraight && (_moves >= 3 || crossedOppositeSide))
+            {
+                _flaggedThisStraight = true;
+                return true;
             }
             return false;
         }

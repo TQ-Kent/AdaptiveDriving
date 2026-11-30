@@ -91,23 +91,51 @@ namespace F1Racing.AI.Driving
     /// <summary>
     /// Phase 4 SOTA neural-trained response probability model: wraps an approved PyTorch-trained ResSwiGLU ensemble
     /// loaded via <see cref="TacticalResponseEnsembleModel"/>. Extracts the canonical 22-feature vector shared with
-    /// Python (T04/T07 parity), checks support bounds + Jensen-Shannon epistemic uncertainty, and falls back cleanly
-    /// to <see cref="TemplateTacticalResponseModel"/> on any NaN/OOD/disagreement state.
+    /// Python (T04/T07 parity), validates support bounds + Jensen-Shannon epistemic uncertainty in zero-GC scratch
+    /// buffers, smoothly blends toward the calibrated template prior as epistemic JS rises across [BlendLowJs, MaxEpistemicJs],
+    /// and marks <c>supported = false</c> with full template fallback beyond <c>max_epistemic_js</c> or on NaN/OOD states.
     /// </summary>
     public sealed class NeuralTacticalResponseModel : ITacticalResponseModel
     {
         public const int FeatureCount = 22;
+        public const float DefaultMaxEpistemicJs = 0.25f;
+        public const float DefaultBlendLowFraction = 0.35f;
 
         private readonly TacticalResponseEnsembleModel _ensemble;
         private readonly TemplateTacticalResponseModel _fallback = new TemplateTacticalResponseModel();
         private readonly float[] _features = new float[FeatureCount];
+        private readonly float[] _templateScratch = new float[OpponentStyleEstimate.ResponseCount];
         private float _lastLatencyMs;
         private float _lastEpistemicJs;
+        private float _lastOodBlendAlpha;
+
+        /// <summary>
+        /// Fraction of <see cref="MaxEpistemicJs"/> where smooth epistemic blending toward the calibrated template prior begins.
+        /// Ignored when the manifest explicitly supplies a valid <c>epistemic_js_blend_low</c> in (0, max_epistemic_js).
+        /// </summary>
+        public float BlendLowFraction { get; set; } = DefaultBlendLowFraction;
 
         public string ModelId => _ensemble != null && _ensemble.Manifest != null ? _ensemble.Manifest.model_version : "neural-unavailable";
         public bool IsNeural => _ensemble != null && _ensemble.IsAvailable;
+        public int MemberCount => _ensemble != null ? _ensemble.MemberCount : 0;
         public float LastLatencyMs => _lastLatencyMs;
         public float LastEpistemicJs => _lastEpistemicJs;
+        public float LastOodBlendAlpha => _lastOodBlendAlpha;
+
+        public float MaxEpistemicJs =>
+            _ensemble != null && _ensemble.Manifest != null && _ensemble.Manifest.max_epistemic_js > 0f
+                ? _ensemble.Manifest.max_epistemic_js
+                : DefaultMaxEpistemicJs;
+
+        public float BlendLowJs
+        {
+            get
+            {
+                float hi = MaxEpistemicJs;
+                float mLow = _ensemble != null && _ensemble.Manifest != null ? _ensemble.Manifest.epistemic_js_blend_low : 0f;
+                return (mLow > 0f && mLow < hi) ? mLow : hi * Mathf.Clamp(BlendLowFraction, 0.05f, 0.90f);
+            }
+        }
 
         public NeuralTacticalResponseModel(TacticalResponseEnsembleModel ensemble)
         {
@@ -118,6 +146,18 @@ namespace F1Racing.AI.Driving
         public NeuralTacticalResponseModel(NeuralMlpNetwork network)
         {
             _ensemble = network != null && network.IsValid ? new TacticalResponseEnsembleModel(network.Manifest) : null;
+        }
+
+        /// <summary>
+        /// Smooth normalized epistemic blend factor alpha = clamp((js - low) / (high - low), 0, 1).
+        /// 0 = pure neural ensemble posterior; (0, 1) = smooth blend with calibrated template prior; 1 = template prior.
+        /// </summary>
+        public static float ComputeOodBlendAlpha(float epistemicJs, float lowJs, float highJs)
+        {
+            if (!float.IsFinite(epistemicJs)) return 1f;
+            float span = highJs - lowJs;
+            if (span <= 1e-6f) return epistemicJs > highJs ? 1f : 0f;
+            return Mathf.Clamp01((epistemicJs - lowJs) / span);
         }
 
         /// <summary>
@@ -155,35 +195,38 @@ namespace F1Racing.AI.Driving
 
         public bool Predict(in DuelSnapshot s, in OpponentStyleEstimate style, in ManeuverCandidate cand, float[] probs, out bool supported)
         {
+            _lastLatencyMs = 0f;
+            _lastEpistemicJs = 0f;
+            _lastOodBlendAlpha = 0f;
+
             if (_ensemble == null || !_ensemble.IsAvailable || s.MultiCarTraffic)
             {
+                _lastOodBlendAlpha = 1f;
                 bool ok = _fallback.Predict(s, style, cand, probs, out _);
                 supported = false;
                 return ok;
             }
 
             EncodeFeatures(s, style, cand, _features);
-            if (!_ensemble.IsWithinSupport(_features) || !_ensemble.Predict(_features, probs, out _lastEpistemicJs, out _lastLatencyMs))
+            if (!_ensemble.PredictIfSupported(_features, probs, out float js, out float latencyMs))
             {
+                _lastLatencyMs = latencyMs;
+                _lastOodBlendAlpha = 1f;
                 _fallback.Predict(s, style, cand, probs, out _);
                 supported = false;
                 return false;
             }
 
-            float maxJs = _ensemble.Manifest.max_epistemic_js > 0f ? _ensemble.Manifest.max_epistemic_js : 0.25f;
-            if (!float.IsFinite(_lastEpistemicJs) || _lastEpistemicJs > maxJs)
-            {
-                _fallback.Predict(s, style, cand, probs, out _);
-                supported = false;
-                return false;
-            }
+            _lastLatencyMs = latencyMs;
+            _lastEpistemicJs = float.IsFinite(js) ? js : 0f;
 
-            // Sanity-verify probability simplex.
+            // Sanity-verify probability simplex before blending.
             float sum = 0f;
             for (int i = 0; i < OpponentStyleEstimate.ResponseCount; i++)
             {
                 if (!float.IsFinite(probs[i]) || probs[i] < 0f)
                 {
+                    _lastOodBlendAlpha = 1f;
                     _fallback.Predict(s, style, cand, probs, out _);
                     supported = false;
                     return false;
@@ -192,9 +235,44 @@ namespace F1Racing.AI.Driving
             }
             if (Mathf.Abs(sum - 1f) > 0.05f)
             {
+                _lastOodBlendAlpha = 1f;
                 _fallback.Predict(s, style, cand, probs, out _);
                 supported = false;
                 return false;
+            }
+
+            // Smooth epistemic-uncertainty-aware OOD blending:
+            // - js <= BlendLowJs: pure neural ensemble posterior (alpha = 0, zero template overhead).
+            // - BlendLowJs < js <= MaxEpistemicJs: continuous convex blend toward calibrated template prior (supported = true).
+            // - js > MaxEpistemicJs (or non-finite): full template prior fallback with supported = false.
+            float highJs = MaxEpistemicJs;
+            float lowJs = BlendLowJs;
+            if (!float.IsFinite(js) || js > highJs)
+            {
+                _lastOodBlendAlpha = 1f;
+                _fallback.Predict(s, style, cand, probs, out _);
+                supported = false;
+                return false;
+            }
+
+            float alpha = ComputeOodBlendAlpha(js, lowJs, highJs);
+            _lastOodBlendAlpha = alpha;
+            if (alpha > 1e-5f)
+            {
+                if (_fallback.Predict(s, style, cand, _templateScratch, out _))
+                {
+                    float keep = 1f - alpha;
+                    float blendSum = 0f;
+                    for (int i = 0; i < OpponentStyleEstimate.ResponseCount; i++)
+                    {
+                        float v = keep * probs[i] + alpha * _templateScratch[i];
+                        probs[i] = v;
+                        blendSum += v;
+                    }
+                    float invSum = 1f / Mathf.Max(1e-6f, blendSum);
+                    for (int i = 0; i < OpponentStyleEstimate.ResponseCount; i++)
+                        probs[i] *= invSum;
+                }
             }
 
             supported = true;

@@ -60,11 +60,16 @@ namespace F1Racing.AI.Driving
         /// as curvature per line point. <paramref name="stretch"/> = lane length / centre-line length per point (inside of a
         /// corner &lt; 1), so a rollout can tell the inside is shorter. Lets the speed plan know a lane's real corner speed.
         /// </summary>
-        public float[] LaneCurvatures(float laneOffsetM, float maxOffsetM, out float[] stretch)
+        public float[] LaneCurvatures(float laneOffsetM, float maxOffsetM, out float[] stretch) =>
+            LaneCurvatures(_offset, laneOffsetM, maxOffsetM, out stretch);
+
+        /// <summary>Same as <see cref="LaneCurvatures(float, float, out float[])"/> around a driver-specific base offset array.</summary>
+        public float[] LaneCurvatures(float[] baseOffsets, float laneOffsetM, float maxOffsetM, out float[] stretch)
         {
-            int m = _offset.Length;
+            float[] src = baseOffsets != null && baseOffsets.Length == _offset.Length ? baseOffsets : _offset;
+            int m = src.Length;
             var raw = new float[m];
-            for (int i = 0; i < m; i++) raw[i] = Mathf.Clamp(_offset[i] + laneOffsetM, -maxOffsetM, maxOffsetM);
+            for (int i = 0; i < m; i++) raw[i] = Mathf.Clamp(src[i] + laneOffsetM, -maxOffsetM, maxOffsetM);
             var lane = new float[m];
             for (int i = 0; i < m; i++)
             {
@@ -82,12 +87,113 @@ namespace F1Racing.AI.Driving
             return CurvaturesOf(p);
         }
 
-        /// <summary>Lateral offset (m, + = toward Right) of the line at <paramref name="splineDistance"/>, linearly interpolated.</summary>
-        public float OffsetAt(float splineDistance)
+        /// <summary>
+        /// Builds a subtle, physically-valid driver-specific racing line shaped by <paramref name="id"/>
+        /// (late-apex vs geometric/early-apex bias, corner kerb commitment, and straight-line preference) clamped inside
+        /// +-<paramref name="maxOffsetM"/>, along with its exact signed curvatures for speed planning.
+        /// </summary>
+        public float[] BuildDriverOffsets(OpponentIdentity id, float maxOffsetM, out float[] curvatures)
         {
-            float f = Mathf.Repeat(splineDistance, _length) / _length * _offset.Length;
-            int i = (int)f % _offset.Length;
-            return Mathf.Lerp(_offset[i], _offset[(i + 1) % _offset.Length], f - (int)f);
+            float[] shaped = ShapeOffsets(_offset, _curvature, _length, id, maxOffsetM);
+            curvatures = CurvaturesOf(Points(_centre, _right, shaped));
+            return shaped;
+        }
+
+        /// <summary>
+        /// Pure core (unit-testable): shapes canonical racing-line offsets for an individual driver's style while
+        /// keeping every point smoothly bounded inside +-<paramref name="maxOffsetM"/> and preserving straight-line flatness.
+        /// Perturbations are computed as a low-curvature delta added onto <paramref name="baseOffsets"/> so the canonical
+        /// line's minimum-curvature corner-entry cancellation is never kinked.
+        /// </summary>
+        public static float[] ShapeOffsets(float[] baseOffsets, float[] baseCurvatures, float loopLength, OpponentIdentity id, float maxOffsetM)
+        {
+            int m = baseOffsets.Length;
+            var shaped = new float[m];
+            if (m == 0 || loopLength <= 0f) return shaped;
+            maxOffsetM = Mathf.Max(0f, maxOffsetM);
+
+            // 1. Build an ultra-smooth straight-vs-corner weight mask: 0 deep inside/around corners,
+            //    ramping smoothly to 1 over ~60-75 m on straights so straight bias never creates a lateral snap!
+            var straightWeight = new float[m];
+            for (int i = 0; i < m; i++)
+            {
+                float localK = 0f;
+                if (baseCurvatures != null && baseCurvatures.Length == m)
+                {
+                    for (int j = -8; j <= 8; j++)
+                    {
+                        float kAbs = Mathf.Abs(baseCurvatures[Wrap(i + j, m)]);
+                        if (kAbs > localK) localK = kAbs;
+                    }
+                }
+                straightWeight[i] = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.0012f, 0.0045f, localK));
+            }
+            var tmpBuf = new float[m];
+            SmoothCircular(straightWeight, tmpBuf, 6);
+
+            // 2. Late-apex vs geometric/early-apex phase shift (only active smoothly through corners, zero straight shift).
+            float styleApex = Mathf.Clamp((id.lateBraking - 0.72f) * 2.2f + (0.58f - id.patience) * 0.9f, -1f, 1f);
+            float phaseShiftM = styleApex * 2.4f;
+
+            // 3. Corner width commitment: aggressive drivers use full width; smooth/patient drivers leave extra edge margin.
+            float commitment = Mathf.Clamp01(0.55f * id.aggression + 0.45f * (1f - id.patience));
+            float widthScale = Mathf.Lerp(0.93f, 1.00f, commitment);
+
+            // 4. Deterministic subtle straight-line lane preference (+-0.55 m), fading smoothly to 0 before every corner.
+            int hash = 17;
+            if (!string.IsNullOrEmpty(id.driverName))
+            {
+                for (int c = 0; c < id.driverName.Length; c++) hash = unchecked(hash * 31 + id.driverName[c]);
+            }
+            hash = unchecked(hash * 31 + id.driverNumber);
+            float hashNorm = (((hash & 0x7fffffff) % 2001) / 1000f) - 1f;
+            float straightBiasM = hashNorm * 0.55f;
+
+            // Build perturbation delta relative to canonical baseOffsets and smooth ONLY the delta (preserves optimal base curvatures!).
+            var delta = new float[m];
+            for (int i = 0; i < m; i++)
+            {
+                float d = i * loopLength / m;
+                float f = Mathf.Repeat(d - phaseShiftM, loopLength) / loopLength * m;
+                int idx = (int)f % m;
+                float shifted = Mathf.Lerp(baseOffsets[idx], baseOffsets[(idx + 1) % m], f - (int)f);
+                float sw = straightWeight[i];
+                float cw = 1f - sw;
+                delta[i] = (shifted - baseOffsets[i]) * cw
+                         + baseOffsets[i] * (widthScale - 1f) * cw
+                         + straightBiasM * sw;
+            }
+            int deltaPasses = id.patience > 0.72f ? 5 : 4;
+            SmoothCircular(delta, tmpBuf, deltaPasses);
+
+            for (int i = 0; i < m; i++)
+                shaped[i] = Mathf.Clamp(baseOffsets[i] + delta[i], -maxOffsetM, maxOffsetM);
+            return shaped;
+        }
+
+        private static void SmoothCircular(float[] values, float[] scratch, int passes)
+        {
+            int m = values.Length;
+            if (m < 3 || passes <= 0) return;
+            for (int pass = 0; pass < passes; pass++)
+            {
+                for (int i = 0; i < m; i++)
+                    scratch[i] = 0.25f * values[Wrap(i - 1, m)] + 0.50f * values[i] + 0.25f * values[Wrap(i + 1, m)];
+                for (int i = 0; i < m; i++)
+                    values[i] = scratch[i];
+            }
+        }
+
+        /// <summary>Lateral offset (m, + = toward Right) of the line at <paramref name="splineDistance"/>, linearly interpolated.</summary>
+        public float OffsetAt(float splineDistance) => SampleOffset(_offset, splineDistance);
+
+        /// <summary>Linearly interpolates a per-driver offset array at <paramref name="splineDistance"/> (zero allocations).</summary>
+        public float SampleOffset(float[] offsets, float splineDistance)
+        {
+            float[] src = offsets != null && offsets.Length == _offset.Length ? offsets : _offset;
+            float f = Mathf.Repeat(splineDistance, _length) / _length * src.Length;
+            int i = (int)f % src.Length;
+            return Mathf.Lerp(src[i], src[(i + 1) % src.Length], f - (int)f);
         }
 
         /// <summary>Pure core (checked in SeamSelfCheck): offsets within +-<paramref name="maxOffsetM"/> that lower the line's bending energy.</summary>
