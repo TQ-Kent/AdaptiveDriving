@@ -214,6 +214,14 @@ namespace F1Racing.UI
             if (GameModeManager.AIOpponents && GUI.Button(new Rect(b.x + half + 10f, y, half, 34f), RaceSettings.ShowRacingLine ? "AI racing line: on (L)" : "AI racing line: off (L)", RaceSettings.ShowRacingLine ? T.ChipOn : T.Chip))
                 RaceSettings.ShowRacingLine = !RaceSettings.ShowRacingLine;
             y += 44f;
+            if (GUI.Button(new Rect(b.x, y, half, 34f), RacePostFX.Enabled ? "Post-processing: on" : "Post-processing: off", RacePostFX.Enabled ? T.ChipOn : T.Chip))
+            {
+                RacePostFX.Enabled = !RacePostFX.Enabled;
+                GameModeManager.ReloadScene();
+            }
+            if (GUI.Button(new Rect(b.x + half + 10f, y, half, 34f), EngineAudio.Enabled ? "Engine sound: on" : "Engine sound: off", EngineAudio.Enabled ? T.ChipOn : T.Chip))
+                EngineAudio.Enabled = !EngineAudio.Enabled;
+            y += 44f;
             if (GameModeManager.AIOpponents)
             {
                 // v1.2: compare all D04 variants at the same difficulty and physics. The grid is built with it, so reload.

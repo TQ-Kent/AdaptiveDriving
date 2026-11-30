@@ -174,6 +174,8 @@ namespace F1Racing.Vehicle
         private float _synthPhase;
         private float _synthFreq = 90f;
         private int _sampleRate = 44100;
+        private float _synthGain = 1f, _noise;
+        private uint _rng = 12345u;
 
         private static readonly float[] GearMaxSpeedsKmh = { 75f, 120f, 165f, 205f, 245f, 280f, 315f, 360f };
 
@@ -213,14 +215,19 @@ namespace F1Racing.Vehicle
             }
 
             _sampleRate = AudioSettings.outputSampleRate;
-            if (engineAudioSource != null && engineAudioSource.clip == null)
-            {
-                _useProceduralSynth = true;
-                engineAudioSource.loop = true;
-                engineAudioSource.playOnAwake = true;
-                engineAudioSource.volume = 0.16f;
-                engineAudioSource.Play();
-            }
+            if (engineAudioSource != null) SetEngineAudio(engineAudioSource);
+        }
+
+        /// <summary>Uses this source for the engine; with no clip it plays the procedural synth (sound only, no physics).</summary>
+        public void SetEngineAudio(AudioSource source)
+        {
+            engineAudioSource = source;
+            if (source == null || source.clip != null) return;
+            _useProceduralSynth = true;
+            source.loop = true;
+            source.playOnAwake = true;
+            source.volume = 0.16f;
+            source.Play();
         }
 
         /// <summary>
@@ -656,9 +663,11 @@ namespace F1Racing.Vehicle
 
         private void UpdateEffectsAndAudio()
         {
-            // 1 = at the slip threshold; marks only when the tyres really slide or lock.
-            float slip = Mathf.Max(SlipRatio(rearLeftCollider), SlipRatio(rearRightCollider));
-            bool emitSkid = CurrentSpeedKmh > 8f && (slip > 1f || _command.Handbrake);
+            // 1 = at the slip threshold; marks only when the tyres really slide or lock. Front lock-ups count too.
+            float slip = Mathf.Max(Mathf.Max(SlipRatio(rearLeftCollider), SlipRatio(rearRightCollider)),
+                                   Mathf.Max(SlipRatio(frontLeftCollider), SlipRatio(frontRightCollider)));
+            bool moving = CurrentSpeedKmh > 8f;
+            bool emitSkid = moving && (slip > 0.9f || _command.Handbrake);
 
             if (skidTrails != null)
             {
@@ -670,7 +679,8 @@ namespace F1Racing.Vehicle
                     WheelHit hit = default;
                     bool grounded = wc != null && wc.GetGroundHit(out hit);
                     if (grounded) trail.transform.position = hit.point + hit.normal * 0.02f;
-                    trail.emitting = emitSkid && grounded;
+                    // Each mark follows its own tyre, so a one-wheel slide leaves one line.
+                    trail.emitting = grounded && moving && (SlipRatio(wc) > 0.85f || _command.Handbrake);
                 }
             }
 
@@ -680,7 +690,7 @@ namespace F1Racing.Vehicle
                 {
                     if (ps == null) continue;
                     var emission = ps.emission;
-                    emission.rateOverTimeMultiplier = Mathf.Lerp(12f, 45f, Mathf.Clamp01(slip - 1f));
+                    emission.rateOverTimeMultiplier = Mathf.Lerp(10f, 60f, Mathf.Clamp01((slip - 0.9f) / 1.5f));
                     if (emitSkid && !ps.isPlaying) ps.Play();
                     else if (!emitSkid && ps.isPlaying) ps.Stop();
                 }
@@ -692,6 +702,7 @@ namespace F1Racing.Vehicle
                 if (_useProceduralSynth)
                 {
                     _synthFreq = Mathf.Lerp(75f, 295f, rpmNorm);
+                    _synthGain = Mathf.Lerp(0.55f, 1f, _command.Throttle); // louder on power, quieter on the overrun
                 }
                 else
                 {
@@ -710,10 +721,12 @@ namespace F1Racing.Vehicle
                 _synthPhase += increment;
                 if (_synthPhase > 2f * Mathf.PI) _synthPhase -= 2f * Mathf.PI;
 
-                // Harmonic-rich F1 V6-style tone (fundamental + 2nd + 3rd harmonic)
-                float sample = (Mathf.Sin(_synthPhase) * 0.55f +
-                                Mathf.Sin(_synthPhase * 2f) * 0.30f +
-                                Mathf.Sin(_synthPhase * 3f) * 0.15f) * 0.28f;
+                // Harmonic-rich F1 V6-style tone (fundamental + 2nd-4th harmonic) with a little rasp
+                _noise = _noise * 0.7f + ((_rng = _rng * 1664525u + 1013904223u) / 4294967296f - 0.5f) * 0.3f; // audio thread: no UnityEngine.Random
+                float sample = (Mathf.Sin(_synthPhase) * 0.50f +
+                                Mathf.Sin(_synthPhase * 2f) * 0.28f +
+                                Mathf.Sin(_synthPhase * 3f) * 0.14f +
+                                Mathf.Sin(_synthPhase * 4f) * 0.08f + _noise * 0.12f) * 0.28f * _synthGain;
 
                 for (int c = 0; c < channels; c++)
                     data[i + c] = sample;

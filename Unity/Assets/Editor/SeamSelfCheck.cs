@@ -721,6 +721,20 @@ public static class SeamSelfCheck
             Check(spec == null || key == spec, $"{car.name} has the same physical spec as the other cars (fairness)");
             spec = key;
         }
+
+        // The visual upgrade (Tools > Car > Upgrade Car Visuals) only swaps meshes: the 5 chassis BoxColliders that set the
+        // inertia must keep their unit box, and the template car's tensor must match the value measured before the upgrade.
+        foreach (F1CarController car in Object.FindObjectsByType<F1CarController>(FindObjectsInactive.Include))
+            foreach (string part in new[] { "Monocoque", "Nosecone", "Sidepod_Left", "Sidepod_Right", "FrontWing_Main" })
+            {
+                Transform t = car.transform.Find("Chassis_Body/" + part);
+                var box = t != null ? t.GetComponent<BoxCollider>() : null;
+                Check(box != null && box.size == Vector3.one && box.center == Vector3.zero, $"{car.name}/{part} keeps its unit BoxCollider");
+            }
+        var blue = GameObject.Find("F1_Car_2_Blue");
+        if (blue != null && blue.activeInHierarchy)
+            Check(Vector3.Distance(blue.GetComponent<Rigidbody>().inertiaTensor, new Vector3(895.0297f, 1023.2f, 145.1497f)) < 0.05f,
+                  $"car inertia tensor unchanged by the visual upgrade (got {blue.GetComponent<Rigidbody>().inertiaTensor:F2})");
     }
 
     /// <summary>Simplified F1 rules: track-limit strikes, DRS eligibility and zones, jump start, points.</summary>

@@ -90,6 +90,8 @@ namespace F1Racing.UI
 
             F1MiniMap.Create(track);
             FirstPersonCameraMode.AttachToMainChaseCamera();
+            RacePostFX.Apply();
+            EngineAudio.Attach();
 
             if (!sweep) // the sweep drives at once, with no race around it
             {
