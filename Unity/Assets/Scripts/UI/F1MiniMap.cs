@@ -143,8 +143,12 @@ namespace F1Racing.UI
         private void OnGUI()
         {
             if (!visible || _trackTex == null) return;
+            if (_race == null) _race = FindAnyObjectByType<F1Racing.Race.RaceManager>();
+            if (_race != null && (_race.Phase == F1Racing.Race.RacePhase.Menu || _race.Session == F1Racing.Race.SessionMode.WeekendHub)) return; // menus own the screen
             Rect area = new Rect(margin, Screen.height - margin - size, size, size);
             GUI.DrawTexture(area, _panel);
+            RaceTheme.Init();
+            RaceTheme.Fill(new Rect(area.x, area.y, area.width, 3f), RaceTheme.Accent);
             GUI.DrawTexture(area, _trackTex);
 
             Color prev = GUI.color;
@@ -158,9 +162,11 @@ namespace F1Racing.UI
             }
             GUI.color = prev;
 
-            _label ??= new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold };
+            _label ??= new GUIStyle(RaceTheme.Small) { fontSize = 11, fontStyle = FontStyle.Bold };
             GUI.Label(new Rect(area.x + 6, area.y + 2, size, 18), "MAP  [N]", _label);
         }
+
+        private F1Racing.Race.RaceManager _race;
 
         private void DrawMarker(Rect area, Vector3 world, float diameter)
         {

@@ -1,12 +1,14 @@
 using F1Racing.AI.Driving;
 using F1Racing.CameraSystem;
+using F1Racing.Race;
 using F1Racing.Vehicle;
 using UnityEngine;
+using T = F1Racing.UI.RaceTheme;
 
 namespace F1Racing.UI
 {
     /// <summary>
-    /// Lightweight runtime telemetry HUD for both F1 cars and camera controls.
+    /// Speed / gear / RPM / DRS dash for the driven or watched car (bottom right) and the controls strip. Visual only.
     /// </summary>
     public class F1RaceHUD : MonoBehaviour
     {
@@ -14,75 +16,61 @@ namespace F1Racing.UI
         public F1CarController car2;
         public F1ChaseCamera mainChaseCamera;
 
-        private GUIStyle _panelStyle;
-        private GUIStyle _labelStyle;
-        private GUIStyle _bigSpeedStyle;
-
-        private void InitStyles()
-        {
-            if (_panelStyle != null) return;
-
-            Texture2D bgTex = new Texture2D(1, 1);
-            bgTex.SetPixel(0, 0, new Color(0.05f, 0.06f, 0.09f, 0.78f));
-            bgTex.Apply();
-
-            _panelStyle = new GUIStyle(GUI.skin.box)
-            {
-                normal = { background = bgTex }
-            };
-
-            _labelStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 13,
-                normal = { textColor = Color.white }
-            };
-
-            _bigSpeedStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 24,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = Color.white }
-            };
-        }
+        private RaceManager _race;
+        private GUIStyle _hint;
 
         private void OnGUI()
         {
-            InitStyles();
+            T.Init();
+            if (_race == null) _race = FindAnyObjectByType<RaceManager>();
+            if (_race != null && (_race.Phase == RacePhase.Menu || _race.Session == SessionMode.WeekendHub)) return; // menus own the screen
 
+            Rect main = new Rect(Screen.width - 286f, Screen.height - 156f, 270f, 140f);
             if (car1 != null && car1.isActiveAndEnabled)
-                DrawCarTelemetry(new Rect(16, 16, 250, 95), car1, "P1 (WASD + L-Shift DRS)");
+                DrawDash(main, car1, "YOU");
             else if (mainChaseCamera != null && mainChaseCamera.ActiveTarget != null) // AI-only race
-                DrawCarTelemetry(new Rect(16, 16, 250, 95), mainChaseCamera.ActiveTarget, "watching (click a name to switch)");
+                DrawDash(main, mainChaseCamera.ActiveTarget, "WATCHING");
 
             if (car2 != null && !GameModeManager.AIOpponents) // with AI on, car 2 is an AI opponent
-            {
-                DrawCarTelemetry(new Rect(Screen.width - 266, 16, 250, 95), car2, "P2 (Arrows + R-Shift DRS)");
-            }
+                DrawDash(new Rect(Screen.width - 572f, Screen.height - 156f, 270f, 140f), car2, "P2 · ARROWS");
 
-            string camText = (mainChaseCamera != null && mainChaseCamera.IsSplitScreen)
-                ? "Split-Screen ON (V)"
-                : $"Cam: {(mainChaseCamera != null && mainChaseCamera.ActiveTarget != null ? mainChaseCamera.ActiveTarget.carName : "Car 1")} (click a name to watch, V = split)";
-            string fun = GameModeManager.FunMode ? "  |  M model  F front cam  B boxes" : "";
-
-            float w = GameModeManager.FunMode ? 760f : 540f;
-            GUI.Box(new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height - 42, w, 28), "", _panelStyle);
-            GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f + 10f, Screen.height - 38, w - 20f, 22),
-                $"{camText}  |  P: First person  |  R: Reset  |  N: Map  |  L: Line{fun}", _labelStyle);
+            string cam = mainChaseCamera != null && mainChaseCamera.IsSplitScreen ? "split screen (V)" : "V view";
+            string fun = GameModeManager.FunMode ? " · M model · F front cam · B boxes" : "";
+            GUI.Label(new Rect(290f, Screen.height - 30f, Screen.width - 290f - 350f, 22f),
+                $"Esc pause · {cam} · P first person · R reset · N map · L line{fun}", _hint ??= new GUIStyle(T.SmallCenter) { wordWrap = false });
         }
 
-        private void DrawCarTelemetry(Rect rect, F1CarController car, string subtitle)
+        private static void DrawDash(Rect r, F1CarController car, string subtitle)
         {
-            GUI.Box(rect, "", _panelStyle);
+            T.Panel(r);
             var ai = car.GetComponent<AIDriver>();
-            string title = ai != null && ai.Identity.driverNumber > 0
-                ? $"#{ai.Identity.driverNumber} {ai.Identity.driverName} ({ai.Identity.teamName})"
-                : $"{car.carName} - {subtitle}";
-            GUI.Label(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, 20), title, _labelStyle);
-            GUI.Label(new Rect(rect.x + 10, rect.y + 28, 130, 32), $"{Mathf.RoundToInt(car.CurrentSpeedKmh)} km/h", _bigSpeedStyle);
-            GUI.Label(new Rect(rect.x + 145, rect.y + 34, 95, 24), $"G{car.CurrentGear} | {(int)car.CurrentRpm}", _labelStyle);
+            string title = ai != null && ai.Identity.driverNumber > 0 ? $"#{ai.Identity.driverNumber} {ai.Identity.driverName}" : car.carName;
+            T.Fill(new Rect(r.x, r.y + 3f, 4f, r.height - 3f), CarLivery.ColorOf(car));
+            GUI.Label(new Rect(r.x + 14f, r.y + 8f, r.width - 90f, 20f), title, T.Body);
+            GUI.Label(new Rect(r.xMax - 90f, r.y + 8f, 80f, 20f), subtitle, new GUIStyle(T.Small) { alignment = TextAnchor.MiddleRight, wordWrap = false });
 
-            string drsStatus = car.IsDrsActive ? "DRS OPEN" : car.IsBraking ? "BRAKE" : car.DrsAllowed ? "DRS READY" : "DRS --";
-            GUI.Label(new Rect(rect.x + 10, rect.y + 64, 220, 22), drsStatus, _labelStyle);
+            GUI.Label(new Rect(r.x + 14f, r.y + 32f, 150f, 52f), Mathf.RoundToInt(car.CurrentSpeedKmh).ToString(), new GUIStyle(T.H1) { fontSize = 48 });
+            GUI.Label(new Rect(r.x + 14f, r.y + 80f, 80f, 18f), "KM/H", T.Small);
+            Rect gear = new Rect(r.xMax - 74f, r.y + 34f, 60f, 60f);
+            T.Fill(gear, T.BgLight);
+            GUI.Label(gear, car.CurrentGear.ToString(), new GUIStyle(T.H1) { fontSize = 40, alignment = TextAnchor.MiddleCenter });
+
+            // RPM bar: green -> red near the limiter.
+            float rpm = Mathf.InverseLerp(3800f, 13800f, car.CurrentRpm);
+            Rect bar = new Rect(r.x + 14f, r.y + 104f, r.width - 28f, 8f);
+            T.Fill(bar, T.BgLight);
+            T.Fill(new Rect(bar.x, bar.y, bar.width * rpm, bar.height), rpm > 0.9f ? T.Accent : rpm > 0.75f ? T.Yellow : T.Green);
+
+            bool drs = car.IsDrsActive || car.DrsAllowed;
+            Rect chip = new Rect(r.x + 14f, r.y + 116f, 64f, 18f);
+            T.Fill(chip, car.IsDrsActive ? T.Green : drs ? new Color(0.1f, 0.45f, 0.2f) : T.BgLight);
+            T.Label(chip, "DRS", T.Tag, drs ? Color.white : T.Muted);
+            if (car.IsBraking)
+            {
+                Rect br = new Rect(r.x + 84f, r.y + 116f, 64f, 18f);
+                T.Fill(br, T.Accent);
+                GUI.Label(br, "BRAKE", T.Tag);
+            }
         }
     }
 }
