@@ -518,6 +518,9 @@ public static class SeamSelfCheck
         float Mean(List<QualifyingEntry> l) { float m = 0f; foreach (QualifyingEntry q in l) m += q.LapS; return m / l.Count; }
         Check(same && sane && Mean(WeekendFlow.PresetAiTimes("W01", "MonzaScaled", 43f, 0.9f, 10)) < Mean(pa),
               "preset AI qualifying times: deterministic per weekend, finite, faster at a higher locked difficulty");
+        CalibratedAIPaceModel.QueryResult hq = new CalibratedAIPaceModel(null).Predict("HanoiScaled", 0.5f, false, 76f);
+        Check(!hq.Supported && Mathf.Abs(hq.ExpectedLapTimeS - 71.70f) < 0.01f,
+              "M02 on a circuit without a table uses its measured PaceSweep laps, still marked unsupported");
         var solo = new List<QualifyingEntry>(pa) { new QualifyingEntry { Name = "P", IsPlayer = true, HasTime = false } };
         Check(WeekendFlow.ClassifyGrid(solo)[10].IsPlayer, "solo qualifying: a player with no time starts behind every preset AI time");
 

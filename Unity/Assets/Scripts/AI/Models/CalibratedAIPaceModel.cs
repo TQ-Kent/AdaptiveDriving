@@ -100,7 +100,10 @@ namespace F1Racing.AI.Models
             {
                 // Safe non-linear fallback curve when uncalibrated (explicitly marked Supported = false!).
                 float refT = fallbackReferenceLapS > 5f ? fallbackReferenceLapS : 43.0f;
-                float expected = refT * (1.28f - 0.28f * Mathf.Pow(d, 0.85f)) + (traffic ? 0.65f : 0f);
+                // A measured sweep (evenly spaced levels) beats the generic curve, whose shape is far off on the newer circuits.
+                float[] sweep = F1Racing.Track.TrackLayouts.ById(trackId)?.AiSweepLapS;
+                float expected = (sweep != null && sweep.Length >= 2 ? SweepLap(sweep, d) : refT * (1.28f - 0.28f * Mathf.Pow(d, 0.85f)))
+                               + (traffic ? 0.65f : 0f);
                 return new QueryResult
                 {
                     ExpectedLapTimeS = expected,
@@ -162,6 +165,13 @@ namespace F1Racing.AI.Models
                 Supported = false,
                 DriverVersion = table.driver_version,
             };
+        }
+
+        private static float SweepLap(float[] lapS, float d)
+        {
+            float x = d * (lapS.Length - 1);
+            int i = Mathf.Min((int)x, lapS.Length - 2);
+            return Mathf.Lerp(lapS[i], lapS[i + 1], x - i);
         }
 
         /// <summary>Inverse lookup (used by A08 ConservativeFallback rule baseline): finds difficulty matching target lap time.</summary>

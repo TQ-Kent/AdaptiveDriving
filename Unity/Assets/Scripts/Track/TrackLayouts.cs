@@ -13,6 +13,9 @@ namespace F1Racing.Track
         public float StartLineM = 170f;
         /// <summary>Reference lap (s) for pace normalisation. Monza: 43.0 s (M02). Hanoi/oval: provisional, Monza's ratio (43.0 / 40.3 s Expert AI clean lap) times their Expert AI clean lap (~71.0 s / ~36.9 s, 30 Nov races); not calibrated.</summary>
         public float RefLapS;
+        /// <summary>Clean AI lap (s) at difficulty 0, 0.25, 0.5, 0.75, 1 from a Unity PaceSweep (3 clean laps per level, 30 Nov),
+        /// for circuits without an M02 table. M02 interpolates it instead of its generic curve; still reported unsupported.</summary>
+        public float[] AiSweepLapS;
         /// <summary>DRS zones as (detection, start, end) spline metres.</summary>
         public float[] Drs;
         /// <summary>Trackside spots (spline m, side +1 right / -1 left): 0-2 covered stands, 3-5 jumbotrons, 6-8 small stands, 9-13 marshals.</summary>
@@ -137,6 +140,7 @@ namespace F1Racing.Track
         public static readonly TrackLayoutData Hanoi = new TrackLayoutData
         {
             Layout = TrackLayout.Hanoi, Id = "HanoiScaled", Name = "Hanoi", Scene = "HanoiCircuitScene", RefLapS = 76.0f,
+            AiSweepLapS = new[] { 81.84f, 75.06f, 71.70f, 70.35f, 69.36f },
             Drs = new[] { 5f, 80f, 321f, 606f, 761f, 1114f, 1911f, 2076f, 2334f },
             Props = new[] { new Vector2(120f, -1f), new Vector2(437f, 1f), new Vector2(1294f, 1f), new Vector2(320f, 1f), new Vector2(761f, 1f), new Vector2(2333f, 1f), new Vector2(2519f, 1f), new Vector2(3032f, 1f), new Vector2(3565f, 1f), new Vector2(533f, 1f), new Vector2(1394f, 1f), new Vector2(2864f, 1f), new Vector2(3320f, 1f), new Vector2(3678f, 1f) },
             Points = new[]
@@ -399,6 +403,7 @@ namespace F1Racing.Track
         public static readonly TrackLayoutData Oval = new TrackLayoutData
         {
             Layout = TrackLayout.Oval, Id = "OvalScaled", Name = "Oval", Scene = "OvalCircuitScene", RefLapS = 39.5f,
+            AiSweepLapS = new[] { 39.78f, 37.96f, 37.20f, 36.39f, 35.43f },
             Drs = new[] { 5f, 120f, 816f, 1247f, 1362f, 2058f },
             Props = new[] { new Vector2(180f, 1f), new Vector2(1075f, 1f), new Vector2(1128f, 1f), new Vector2(320f, 1f), new Vector2(1542f, 1f), new Vector2(2317f, 1f), new Vector2(2370f, 1f), new Vector2(400f, 1f), new Vector2(2157f, 1f), new Vector2(965f, 1f), new Vector2(1342f, 1f), new Vector2(1700f, 1f), new Vector2(2407f, 1f), new Vector2(2400f, 1f) },
             Points = new[]
