@@ -46,6 +46,7 @@ venv/
 /Python/runs/
 /Python/checkpoints/
 /Python/calibration/*.csv
+!/Python/calibration/ai_pace_sweep.csv
 *.telemetry
 *.jsonl
 

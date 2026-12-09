@@ -13,7 +13,6 @@ namespace F1Racing.AI.Driving
         private readonly float[] _distance, _speed, _limit;
         private readonly float _length;
 
-        public float LoopLength => _length;
         public IReadOnlyList<float> Speeds => _speed;
         public IReadOnlyList<float> Distances => _distance;
 

@@ -321,7 +321,6 @@ def train_and_export_m01_ensemble(
             target_mean=t_mean,
             target_std=t_std,
             plr_freq_scale=freq_scale,
-            feature_dropout=0.0,
         )
 
         opt = torch.optim.AdamW(build_adamw_param_groups(model, weight_decay=3.0e-3), lr=2.4e-3)

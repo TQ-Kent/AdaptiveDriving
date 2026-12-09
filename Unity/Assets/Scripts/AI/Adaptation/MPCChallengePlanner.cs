@@ -152,8 +152,6 @@ namespace F1Racing.AI.Adaptation
         public int HorizonLaps = 3;
 
         public float LastObjectiveCost { get; private set; }
-        public float LastPredictedUncertaintyS { get; private set; }
-        public float LastPredictedDisagreement { get; private set; }
 
         private static readonly float[] LiveFineFractions = { -1.0f, -0.75f, -0.5f, -0.25f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
         private static readonly float[] TailStepMultipliers = { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f };
@@ -307,8 +305,6 @@ namespace F1Racing.AI.Adaptation
             }
 
             LastObjectiveCost = bestCost;
-            LastPredictedUncertaintyS = bestUnc;
-            LastPredictedDisagreement = bestDisagree;
 
             if (!SupportAndUncertaintyGate.Evaluate(evidence, bestSupported, _aiModel.HasCalibratedTables, bestDisagree, bestUnc, out string gateReason))
             {
@@ -440,8 +436,6 @@ namespace F1Racing.AI.Adaptation
             }
 
             LastObjectiveCost = bestCost;
-            LastPredictedUncertaintyS = bestUnc;
-            LastPredictedDisagreement = bestDisagree;
 
             if (!SupportAndUncertaintyGate.Evaluate(evidence, bestSupported, _aiModel.HasCalibratedTables, bestDisagree, bestUnc, out string reject))
             {

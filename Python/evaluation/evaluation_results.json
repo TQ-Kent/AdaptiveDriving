@@ -102,7 +102,7 @@
       }
     },
     "m02_calibration": {
-      "table_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m02_pace_table.json",
+      "table_path": "Python/artifacts/m02_pace_table.json",
       "driver_version": "v1.2-acwm",
       "num_tables": 6,
       "monotonic_verified": true,

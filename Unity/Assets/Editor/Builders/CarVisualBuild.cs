@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using F1Racing.Vehicle;
 using UnityEditor;

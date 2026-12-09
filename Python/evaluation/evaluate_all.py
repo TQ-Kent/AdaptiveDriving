@@ -33,7 +33,6 @@ from training.track_kinematics import (
     BOT_FAMILIES,
     CIRCUITS,
     RESPONSE_NAMES,
-    CircuitSpec,
     ai_true_lap_time_s,
     encode_tactical_features,
     rollout_duel_branch_outcome,
@@ -55,9 +54,6 @@ class OnnxTacticalPredictor:
     def __init__(self, artifacts_dir: str):
         with open(os.path.join(artifacts_dir, "tactical_response_manifest.json"), encoding="utf-8") as f:
             self.manifest = json.load(f)
-        self.is_v2 = self.manifest.get("schema_version", 1) >= 2
-        self.mean = np.asarray(self.manifest["feature_mean"], dtype=np.float32)
-        self.std = np.maximum(np.float32(1e-6), np.asarray(self.manifest["feature_std"], dtype=np.float32))
         self.temp = max(0.05, float(self.manifest["temperature"]))
         so = _single_thread_ort_options()
         self.sessions = []
@@ -66,8 +62,7 @@ class OnnxTacticalPredictor:
             self.sessions.append((s, s.get_inputs()[0].name))
 
     def predict_with_uncertainty(self, feat_raw: np.ndarray) -> Tuple[np.ndarray, float]:
-        x = np.asarray(feat_raw, dtype=np.float32)
-        inp = x[None, :] if self.is_v2 else np.clip((x - self.mean) / self.std, -8.0, 8.0).astype(np.float32)[None, :]
+        inp = np.asarray(feat_raw, dtype=np.float32)[None, :]
         member_probs = []
         for sess, in_name in self.sessions:
             logits = sess.run(None, {in_name: inp})[0][0] / self.temp
@@ -88,11 +83,6 @@ class OnnxM01Ensemble:
     def __init__(self, artifacts_dir: str):
         with open(os.path.join(artifacts_dir, "m01_pace_ensemble_manifest.json"), encoding="utf-8") as f:
             self.manifest = json.load(f)
-        self.is_v2 = self.manifest.get("schema_version", 1) >= 2
-        self.mean = np.asarray(self.manifest["feature_mean"], dtype=np.float32)
-        self.std = np.maximum(np.float32(1e-6), np.asarray(self.manifest["feature_std"], dtype=np.float32))
-        self.t_mean = float(self.manifest["target_mean"])
-        self.t_std = float(self.manifest["target_std"])
         self.var_scale = float(self.manifest.get("variance_scale", 1.0))
         so = _single_thread_ort_options()
         self.sessions = []
@@ -101,12 +91,11 @@ class OnnxM01Ensemble:
             self.sessions.append((s, s.get_inputs()[0].name))
 
     def predict(self, feat_raw: np.ndarray) -> Tuple[float, float, float]:
-        x = np.asarray(feat_raw, dtype=np.float32)
-        inp = x[None, :] if self.is_v2 else np.clip((x - self.mean) / self.std, -8.0, 8.0).astype(np.float32)[None, :]
+        inp = np.asarray(feat_raw, dtype=np.float32)[None, :]
         means, vars_ = [], []
         for sess, in_name in self.sessions:
             out = sess.run(None, {in_name: inp})[0][0]
-            means.append(float(out[0]) if self.is_v2 else float(out[0]) * self.t_std + self.t_mean)
+            means.append(float(out[0]))
             vars_.append(math.exp(float(np.clip(out[1], -9.0, -1.0))))
         m_arr = np.asarray(means)
         ens_mean = float(np.clip(m_arr.mean(), 0.70, 1.60))
@@ -178,8 +167,8 @@ def evaluate_tactical_variants(neural_pred: OnnxTacticalPredictor, seed: int = 7
         latencies_ms = []
         epistemic_js_vals = []
 
-        for track_id, circuit in CIRCUITS.items():
-            for fam_name, bot in BOT_FAMILIES.items():
+        for _, circuit in CIRCUITS.items():
+            for _, bot in BOT_FAMILIES.items():
                 # 60 duels per (circuit, bot_family), updating observed style online
                 neutral = np.array([1.8, 1.1, 0.9, 0.7, 0.5], dtype=np.float64)
                 counts_a, counts_b = neutral.copy(), neutral.copy()
@@ -371,7 +360,7 @@ def evaluate_challenge_adaptation(m01: OnnxM01Ensemble, m02_asset: Dict, seed: i
             personalization_gain_s = []
 
             for track_id, circuit in CIRCUITS.items():
-                for fam_name, bot in BOT_FAMILIES.items():
+                for _, bot in BOT_FAMILIES.items():
                     for _ in range(12):
                         # Random practice availability: 0 (all skipped), 2 (partial), or 5 (full) clean laps
                         n_prac = int(rng.choice([0, 2, 5]))

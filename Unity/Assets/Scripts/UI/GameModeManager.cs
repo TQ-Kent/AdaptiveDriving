@@ -5,7 +5,6 @@ using F1Racing.CameraSystem;
 using F1Racing.Race;
 using F1Racing.Track;
 using F1Racing.Vehicle;
-using F1Racing.Vehicle.Characters;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -14,13 +13,10 @@ namespace F1Racing.UI
     /// <summary>
     /// Composition root, run on every race-scene load (RuntimeInitializeOnLoadMethod only fires once).
     /// Builds the AI grid, the race manager and its HUD. Reloading the scene is the full reset used by
-    /// Restart and by the menu's mode toggles:
-    ///  - Normal: original cars, minimap, first-person view (P).
-    ///  - Fun:    + exploding box stacks, character model on the red car (M), front camera (F).
+    /// Restart and by the menu's settings toggles.
     /// </summary>
     public static class GameModeManager
     {
-        public static bool FunMode { get; private set; }
         /// <summary>On: the second car and its clones are AI opponents. Off: local 2-player (arrow keys).</summary>
         public static bool AIOpponents { get; private set; } = true;
         /// <summary>The baked track meshes do not match the track spline (layout changed, not rebuilt yet).</summary>
@@ -32,7 +28,6 @@ namespace F1Racing.UI
         private static void ResetStatics()
         {
             // Survives "Enter Play Mode" without a domain reload.
-            FunMode = false;
             AIOpponents = true;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             _subscribed = false;
@@ -103,24 +98,12 @@ namespace F1Racing.UI
             }
 
             WeekendFlow.SceneLoaded(); // the session the last weekend action chose is now built
-
-            if (FunMode)
-            {
-                PushableBoxField.Create(track);
-                CharacterModelSwitcher.Attach(GameObject.Find("F1_Car_1_Red"));
-            }
         }
 
         private static void FollowWithMainCamera(F1CarController car)
         {
             foreach (F1ChaseCamera chase in Object.FindObjectsByType<F1ChaseCamera>())
                 if (!chase.isSecondaryCamera) chase.Follow(car);
-        }
-
-        public static void SwitchMode()
-        {
-            FunMode = !FunMode;
-            ReloadScene();
         }
 
         public static void ToggleAIOpponents()

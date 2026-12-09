@@ -58,6 +58,16 @@ def _manifest_onnx_files(manifest_path: str) -> List[str]:
     return [mem["onnx_file"] for mem in m.get("members", [])]
 
 
+def _repo_rel(path: str, repo_root: str) -> str:
+    try:
+        rel = os.path.relpath(os.path.abspath(path), os.path.abspath(repo_root))
+        if not rel.startswith(".."):
+            return rel.replace("\\", "/")
+    except ValueError:
+        pass
+    return os.path.abspath(path).replace("\\", "/")
+
+
 def run_full_training_and_release_gate(
     artifacts_dir: str,
     unity_streaming_dir: str,
@@ -69,11 +79,7 @@ def run_full_training_and_release_gate(
     configure_cpu_torch(max_threads=1)
     os.makedirs(artifacts_dir, exist_ok=True)
     os.makedirs(unity_streaming_dir, exist_ok=True)
-
-    # Remove stale legacy single-MLP tactical ONNX file if present
-    legacy_tac = os.path.join(artifacts_dir, "tactical_response.onnx")
-    if os.path.exists(legacy_tac):
-        os.remove(legacy_tac)
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     # Phase 4: SOTA 5-member Tactical Response ResSwiGLU Ensemble
     t0 = time.perf_counter()
@@ -171,24 +177,21 @@ def run_full_training_and_release_gate(
     all_passed = all(g["passed"] for g in gates)
     deployed_files = []
     if all_passed:
-        # Remove stale legacy tactical_response.onnx in Unity StreamingAssets if present
-        stale_unity_tac = os.path.join(unity_streaming_dir, "tactical_response.onnx")
-        if os.path.exists(stale_unity_tac):
-            os.remove(stale_unity_tac)
-
         files_to_deploy = [
             "tactical_response_manifest.json",
-            *tac_onnx_files,
             "m02_pace_table.json",
             "m01_pace_ensemble_manifest.json",
-            *m01_onnx_files,
         ]
         for fname in files_to_deploy:
             src = os.path.join(artifacts_dir, fname)
             dst = os.path.join(unity_streaming_dir, fname)
             if os.path.exists(src):
                 shutil.copy2(src, dst)
-                deployed_files.append(dst)
+                deployed_files.append(_repo_rel(dst, repo_root))
+
+    tac_metrics = {**tac_metrics, "manifest_path": _repo_rel(tac_metrics["manifest_path"], repo_root)}
+    m02_metrics = {**m02_metrics, "table_path": _repo_rel(m02_metrics["table_path"], repo_root)}
+    m01_metrics = {**m01_metrics, "manifest_path": _repo_rel(m01_metrics["manifest_path"], repo_root)}
 
     report = {
         "release_approved": all_passed,

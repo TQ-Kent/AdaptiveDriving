@@ -32,8 +32,6 @@ namespace F1Racing.Policy
         public const string PredictionUncertain = "PREDICTION_UNCERTAIN";
         public const string StalePolicyVersion = "STALE_POLICY_VERSION";
         public const string ExpiredProposal = "EXPIRED_PROPOSAL";
-        public const string QualifyingReviewLockPreserved = "QUALIFYING_REVIEW_LOCK_PRESERVED";
-        public const string NoSupportedCandidate = "NO_SUPPORTED_CANDIDATE";
         public const string InvalidValue = "INVALID_VALUE";
         public const string NotAtBoundary = "NOT_AT_APPLICATION_BOUNDARY";
     }
@@ -333,8 +331,6 @@ namespace F1Racing.Policy
     public sealed class DifficultyConfigApplier
     {
         private readonly ChallengePolicyService _policy;
-        public int AppliedCount { get; private set; }
-        public int RejectedCount { get; private set; }
 
         public DifficultyConfigApplier(ChallengePolicyService policy)
         {
@@ -345,13 +341,11 @@ namespace F1Racing.Policy
         {
             if (cfg.Outcome != GovernorOutcome.Approved && cfg.Outcome != GovernorOutcome.ClampedAndApproved)
             {
-                RejectedCount++;
                 statusReason = cfg.ReasonCode ?? "NOT_APPROVED";
                 return false;
             }
             if (string.IsNullOrEmpty(cfg.ApprovalId))
             {
-                RejectedCount++;
                 statusReason = "MISSING_APPROVAL_ID";
                 return false;
             }
@@ -359,13 +353,11 @@ namespace F1Racing.Policy
             ChallengeContext live = _policy.Snapshot();
             if (cfg.PolicyVersion != live.PolicyVersion || !string.Equals(cfg.SessionId, live.SessionId, StringComparison.Ordinal))
             {
-                RejectedCount++;
                 statusReason = FairnessReasonCodes.StalePolicyVersion;
                 return false;
             }
             if (cfg.ExpiryTimeS > 0f && nowS > cfg.ExpiryTimeS)
             {
-                RejectedCount++;
                 statusReason = FairnessReasonCodes.ExpiredProposal;
                 return false;
             }
@@ -373,13 +365,11 @@ namespace F1Racing.Policy
             if (live.Session == SessionType.Qualifying ||
                 (live.Session == SessionType.Race && live.Mode == ChallengeMode.CompetitiveSeason && live.CompetitiveLockActive))
             {
-                RejectedCount++;
                 statusReason = FairnessReasonCodes.LockedCompetitiveSession;
                 return false;
             }
             if (!float.IsFinite(cfg.ApprovedDifficulty) || cfg.ApprovedDifficulty < 0f || cfg.ApprovedDifficulty > 1f)
             {
-                RejectedCount++;
                 statusReason = FairnessReasonCodes.InvalidValue;
                 return false;
             }
@@ -390,7 +380,6 @@ namespace F1Racing.Policy
                     if (drivers[i] != null) drivers[i].SetDifficulty(cfg.ApprovedDifficulty);
             }
             _policy.NotifyApprovedDifficultyApplied(cfg.ApprovedDifficulty);
-            AppliedCount++;
             statusReason = FairnessReasonCodes.Approved;
             return true;
         }

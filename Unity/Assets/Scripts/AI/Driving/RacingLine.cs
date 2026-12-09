@@ -24,8 +24,6 @@ namespace F1Racing.AI.Driving
 
         /// <summary>Spline distance of each line point.</summary>
         public IReadOnlyList<float> Distances => _distance;
-        /// <summary>Signed curvature (1/m) of the line itself, same sign rule as the spline (positive turns right).</summary>
-        public IReadOnlyList<float> Curvatures => _curvature;
 
         private RacingLine(float[] distance, float[] offset, float[] curvature, Vector2[] centre, Vector2[] right, float length)
         {

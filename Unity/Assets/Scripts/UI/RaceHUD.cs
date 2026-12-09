@@ -131,8 +131,7 @@ namespace F1Racing.UI
             }
 
             GUI.Label(new Rect(x, Screen.height - 40f, Screen.width - 2f * x, 24f),
-                "WASD drive · Shift DRS · Space handbrake · R reset · Esc pause · P first person · N map · click a name in the tower to watch that car"
-                + (GameModeManager.FunMode ? " · M model · F front cam" : ""), T.Small);
+                "WASD drive · Shift DRS · Space handbrake · R reset · Esc pause · P first person · N map · click a name in the tower to watch that car", T.Small);
         }
 
         private void DrawHomeCard(Rect b)
@@ -144,7 +143,7 @@ namespace F1Racing.UI
             {
                 "Optional free practice. Skip any of it; skipping never counts against you.",
                 "See the evidence and the recommended challenge, or pick your own. Confirming locks it.",
-                "Every car gets an out-lap and one flying lap. The lap times set the grid.",
+                "Run-up and one flying lap to set your grid position against the field.",
                 "Start where you qualified. The challenge stays locked: no catch-up, no hidden help.",
             };
             for (int i = 0; i < steps.Length; i++)
@@ -218,8 +217,7 @@ namespace F1Racing.UI
         {
             GUI.Label(new Rect(b.x, b.y, b.width, 34f), "RESEARCH & SETTINGS", T.H2);
             float y = b.y + 48f, half = (b.width - 10f) * 0.5f;
-            if (GUI.Button(new Rect(b.x, y, half, 34f), GameModeManager.FunMode ? "Fun mode: on" : "Fun mode: off", GameModeManager.FunMode ? T.ChipOn : T.Chip)) GameModeManager.SwitchMode();
-            if (GUI.Button(new Rect(b.x + half + 10f, y, half, 34f), GameModeManager.AIOpponents ? "Opponents: AI" : "Opponents: 2 players", T.Chip)) GameModeManager.ToggleAIOpponents();
+            if (GUI.Button(new Rect(b.x, y, b.width, 34f), GameModeManager.AIOpponents ? "Opponents: AI" : "Opponents: 2 players", T.Chip)) GameModeManager.ToggleAIOpponents();
             y += 44f;
             if (GUI.Button(new Rect(b.x, y, half, 34f), RaceSettings.Ghost ? "Ghost cars: on" : "Ghost cars: off", RaceSettings.Ghost ? T.ChipOn : T.Chip))
                 RaceSettings.Ghost = !RaceSettings.Ghost;

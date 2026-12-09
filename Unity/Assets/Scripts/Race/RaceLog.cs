@@ -52,7 +52,6 @@ namespace F1Racing.Race
         public void Event(string line)
         {
             _events.Append(Time.timeAsDouble.ToString("F2", CultureInfo.InvariantCulture)).Append("  ").Append(line).Append('\n');
-            Debug.Log("[Race] " + line);
         }
 
         /// <summary>One AI sample. lat_m: car right of the centre line (m); aim_m: where it meant to be (racing line + lane offset). Invariant culture so the CSV parses the same on every machine.</summary>

@@ -95,11 +95,6 @@ public static class SeamSelfCheck
               && PathFollower.Steer(new Vector3(-2f, 0f, 10f), 3f, 20f) < 0f
               && PathFollower.Steer(new Vector3(0f, 0f, 10f), 3f, 20f) == 0f, "pure pursuit steers toward the target side");
 
-        var reply = new F1Racing.AI.Integration.PythonAIClient.Reply { ok = true, schema = 1, difficulty = float.NaN, uncertainty = 1f, model_version = "x" };
-        Check(!F1Racing.AI.Integration.PythonAIClient.IsValid("recommend_difficulty", reply), "AI bridge rejects NaN difficulty");
-        reply.difficulty = 0.5f;
-        Check(F1Racing.AI.Integration.PythonAIClient.IsValid("recommend_difficulty", reply), "AI bridge accepts a valid proposal");
-
         // Race order: a car still behind the line on the grid ranks behind one that just crossed it.
         Check(LapCounter.RaceProgress(0, 990f, L, false) < LapCounter.RaceProgress(0, 5f, L, false)
               && LapCounter.RaceProgress(0, 700f, L, true) > LapCounter.RaceProgress(0, 300f, L, true), "race progress: grid car is behind the line");

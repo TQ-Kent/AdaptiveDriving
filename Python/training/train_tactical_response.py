@@ -279,7 +279,6 @@ def train_and_export_tactical_response(
             prior_skip_mode="tactical_log_style",
             prior_skip_index=11,
             plr_freq_scale=freq_scale,
-            feature_dropout=0.0,
         )
         opt = torch.optim.AdamW(build_adamw_param_groups(model, weight_decay=2.0e-2), lr=1.2e-3)
         sched = make_warmup_cosine_scheduler(opt, total_epochs=epochs, warmup_epochs=4, min_lr_ratio=0.04)
@@ -503,5 +502,4 @@ def train_and_export_tactical_response(
         "json_parity_max_diff": json_parity_diff,
         "train_time_s": round(time.perf_counter() - t_start, 2),
         "manifest_path": manifest_path,
-        "onnx_path": os.path.join(output_dir, member_specs[0]["onnx_file"]),
     }

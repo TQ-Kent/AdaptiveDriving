@@ -151,12 +151,6 @@ namespace F1Racing.AI.Driving
                 RecordObservedEncounter(opponentId, opponentWasAhead, r);
         }
 
-        public void Clear()
-        {
-            _aheadBuckets.Clear();
-            _behindBuckets.Clear();
-        }
-
         /// <summary>
         /// Classifies what the rival ACTUALLY did during a completed encounter from observable track-relative states only.
         /// </summary>

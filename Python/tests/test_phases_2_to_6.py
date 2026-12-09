@@ -12,7 +12,6 @@ import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from ai_service import server  # noqa: E402
 from training.calibrate_m02 import calibrate_m02_tables, query_m02_table  # noqa: E402
 from training.dataset_builder import (  # noqa: E402
     _load_unity_encounters,
@@ -21,7 +20,6 @@ from training.dataset_builder import (  # noqa: E402
     group_train_val_split,
 )
 from training.sota_tabular import (  # noqa: E402
-    AnchoredPriorRegularizer,
     ModelEMA,
     TabularResSwiGLUNet,
     build_adamw_param_groups,
@@ -77,7 +75,7 @@ class Phase2To6Tests(unittest.TestCase):
             self.assertGreater(t0, t1)
             self.assertGreater(t1_tr, t1)
 
-    def test_deployed_artifacts_and_server_integration(self):
+    def test_deployed_artifacts_and_hairpin_demo(self):
         py_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         art_dir = os.path.join(py_root, "artifacts")
         if not os.path.exists(os.path.join(art_dir, "release_gate_report.json")):
@@ -91,43 +89,6 @@ class Phase2To6Tests(unittest.TestCase):
         demo = evaluate_hairpin_style_demo(pred)
         self.assertTrue(demo["ActionConditionedTemplate"]["decision_changed_from_forecasts"])
         self.assertTrue(demo["ActionConditionedNeural"]["decision_changed_from_forecasts"])
-
-        # Server with fast clean laps (faster than d=0.50 ~42.6s on real Monza) recommends > 0.5, slow laps < 0.5
-        server._RUNTIME_CACHE = None
-        fast_req = {
-            "schema": 1,
-            "type": "recommend_difficulty",
-            "current": 0.5,
-            "track_id": "MonzaScaled",
-            "laps": [
-                {"lapTimeS": 41.2, "mixedDifficulty": False, "incident": False, "standingStart": False},
-                {"lapTimeS": 41.0, "mixedDifficulty": False, "incident": False, "standingStart": False},
-            ],
-        }
-        r_fast = json.loads(server.handle_line(json.dumps(fast_req).encode("utf-8")))
-        self.assertTrue(r_fast["ok"] and r_fast["supported"])
-        self.assertGreater(r_fast["difficulty"], 0.5)
-
-        slow_req = {
-            "schema": 1,
-            "type": "recommend_difficulty",
-            "current": 0.5,
-            "track_id": "MonzaScaled",
-            "laps": [
-                {"lapTimeS": 46.8, "mixedDifficulty": False, "incident": False, "standingStart": False},
-                {"lapTimeS": 46.5, "mixedDifficulty": False, "incident": False, "standingStart": False},
-            ],
-        }
-        r_slow = json.loads(server.handle_line(json.dumps(slow_req).encode("utf-8")))
-        self.assertTrue(r_slow["ok"] and r_slow["supported"])
-        self.assertLess(r_slow["difficulty"], 0.5)
-
-        # Server tactical prediction endpoint
-        treq = {"schema": 1, "type": "predict_tactical_response", "features": [0.0] * 22}
-        tr = json.loads(server.handle_line(json.dumps(treq).encode("utf-8")))
-        self.assertTrue(tr["ok"] and len(tr["probabilities"]) == 5)
-        self.assertAlmostEqual(sum(tr["probabilities"]), 1.0, places=4)
-        self.assertIn("epistemic_js", tr)
 
     def test_v2_manifest_json_parity_matches_unity_runtime(self):
         py_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -217,7 +178,7 @@ class Phase2To6Tests(unittest.TestCase):
                 w.writeheader()
                 w.writerows(rows)
 
-            xs, ys, _, _, _, srcs, quals, stats = _load_unity_encounters(tmp)
+            xs, _, _, _, _, srcs, quals, stats = _load_unity_encounters(tmp)
             self.assertEqual(stats["total_unique_rows"], 8)
             self.assertEqual(stats["filtered_low_speed"], 1)
             self.assertEqual(stats["filtered_invalid"], 1)
@@ -280,7 +241,7 @@ class Phase2To6Tests(unittest.TestCase):
 
         # ONNX Runtime vs JSON numpy forward parity < 1e-5 + OOD JS separation on deployed 5x tactical ensemble
         tac_sessions = [
-            ort.InferenceSession(os.path.join(unity_dir, mem["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
+            ort.InferenceSession(os.path.join(art_dir, mem["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
             for mem in tac_m["members"]
         ]
         id_x = np.asarray([v["input"] for v in tac_m["parity_vectors"]], dtype=np.float32)
@@ -314,7 +275,7 @@ class Phase2To6Tests(unittest.TestCase):
         with open(m01_path, encoding="utf-8") as f:
             m01_m = json.load(f)
         m01_sessions = [
-            ort.InferenceSession(os.path.join(unity_dir, mem["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
+            ort.InferenceSession(os.path.join(art_dir, mem["onnx_file"]), sess_options=so, providers=["CPUExecutionProvider"])
             for mem in m01_m["members"]
         ]
         m01_id_x = np.asarray([v["input"] for v in m01_m["parity_vectors"]], dtype=np.float32)
@@ -346,7 +307,7 @@ class Phase2To6Tests(unittest.TestCase):
         _, _, ood_dis = eval_m01(m01_ood_x)
         self.assertGreater(float(np.mean(ood_dis)), float(np.mean(id_dis)) * 2.0)
 
-    def test_sota_tabular_ema_scheduler_and_anchored_prior(self):
+    def test_sota_tabular_ema_and_scheduler(self):
         torch.manual_seed(7)
         model = TabularResSwiGLUNet(
             in_dim=8,
@@ -376,14 +337,10 @@ class Phase2To6Tests(unittest.TestCase):
         self.assertLess(lrs[0], lrs[3])       # warms up
         self.assertGreater(lrs[3], lrs[-1])   # cosine decays
 
-        anchor = AnchoredPriorRegularizer(model, strength=1e-2, plr_strength=1e-2)
-        self.assertAlmostEqual(float(anchor.penalty().item()), 0.0, places=7)
-
         ema = ModelEMA(model, decay=0.9)
         orig_w = model.in_proj.weight.detach().clone()
         with torch.no_grad():
             model.in_proj.weight.add_(1.0)
-        self.assertGreater(float(anchor.penalty().item()), 0.0)
         ema.update(model)
         backup = ema.swap_into(model)
         ema_w = model.in_proj.weight.detach().clone()

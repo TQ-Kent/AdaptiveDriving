@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using F1Racing.AI.Driving;
 using F1Racing.Race;

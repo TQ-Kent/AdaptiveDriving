@@ -135,7 +135,7 @@ def analyze(logs_dir):
         rows = [r for r in read_rows(ai_path) if r["event"] != "human"]
         best = None
         for name in sorted({r["car"] for r in rows}):
-            l, ars = fastest_lap(rows, name)
+            _, ars = fastest_lap(rows, name)
             if ars and (best is None or lap_time(ars) < lap_time(best[1])):
                 best = (name, ars)
         if best:

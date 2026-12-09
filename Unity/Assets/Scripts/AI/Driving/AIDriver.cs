@@ -144,11 +144,11 @@ namespace F1Racing.AI.Driving
         // Race 15: about 70% of the strikes at the 1700 m S-bend came from cars changing lane or diving in it (lane rows
         // missed the path by 4.2 m on average against 2.7 m on the line). In a fast S-bend the car stays on the racing line.
         // Provisional: curvature both ways above 1/250 m within the next 2 s, from 45 m/s.
-        private const float SBendMinSpeedMs = 45f, SBendLookS = 2f, SBendCurvature = 0.004f;
+        private const float SBendMinSpeedMs = 45f, SBendCurvature = 0.004f;
         private const float DiveHoldS = 3f;
         private const float LimitCapScale = 0.96f, CapMinPlanShare = 0.6f, DiveCornerAheadM = 150f, DiveDropMs = 8f, DiveClosingMs = 1f;
         private float _understeerS, _nextLearn;
-        // v1.2 D04: upgraded scripted rule-based driver (implements ITacticalDriver); other tactical variants plug in beside it.
+        // v1.2 D04: upgraded scripted rule-based driver; other tactical variants plug in beside it.
         private readonly ScriptedTacticalDriver _tactics = new ScriptedTacticalDriver();
         // v1.2 encounter log for corner dives: target, start, back-out reason, outcome, time the safety filter overrode.
         private TrackProgress _diveTarget;

@@ -46,7 +46,6 @@ class TacticalDataset:
     X: np.ndarray            # (N, 22) float32
     y: np.ndarray            # (N,) int64 class index in 0..4
     families: List[str]      # opponent bot family or Unity AI driver name
-    tracks: List[str]
     run_ids: List[str]
     sources: List[str]       # "unity_ai_vs_ai" | "sim_ai_vs_ai"
     is_holdout: np.ndarray   # (N,) bool (strict bot-family holdout!)
@@ -58,8 +57,6 @@ class TacticalDataset:
 class PaceDataset:
     X: np.ndarray            # (N, 16) float32
     y: np.ndarray            # (N,) float32 target normalized clean next-lap pace (T_player / T_ref)
-    families: List[str]
-    tracks: List[str]
     run_ids: List[str]
     n_clean_obs: np.ndarray  # (N,) int32 number of real clean observations available
     is_holdout: np.ndarray   # (N,) bool (strict bot-family & track holdout!)
@@ -263,7 +260,7 @@ def build_tactical_dataset(
 ) -> TacticalDataset:
     """Generates AI-vs-AI self-play + bot duel encounters merged with any live Unity AI-vs-AI encounters."""
     rng = np.random.default_rng(seed)
-    xs, ys, fams, trks, runs, srcs, quals, u_stats = _load_unity_encounters(unity_logs_dir)
+    xs, ys, fams, _, runs, srcs, quals, u_stats = _load_unity_encounters(unity_logs_dir)
     holdout_flags = [False] * len(xs)
 
     neutral_prior = np.array([1.8, 1.1, 0.9, 0.7, 0.5], dtype=np.float64)
@@ -292,7 +289,7 @@ def build_tactical_dataset(
                 self_side = float(rng.choice([-1.0, 0.0, 1.0], p=[0.18, 0.64, 0.18]))
                 opp_side = float(rng.choice([-1.0, 0.0, 1.0], p=[0.20, 0.60, 0.20]))
                 brake_in = float(rng.uniform(22.0, 145.0)) if corner_side != 0.0 else 180.0
-                curv = float(rng.uniform(0.008, 0.028)) * (corner_side if corner_side != 0.0 else 0.0)
+                curv = float(rng.uniform(0.008, 0.028)) * corner_side
                 traffic = int(rng.choice([0, 1, 2], p=[0.65, 0.28, 0.07]))
 
                 # Sample diverse legal executed AI maneuvers from comparable simulator starts (Phase 4 requirement!)
@@ -336,7 +333,6 @@ def build_tactical_dataset(
                 xs.append(feat)
                 ys.append(obs_resp)
                 fams.append(fam_name)
-                trks.append(circuit.track_id)
                 runs.append(run_id)
                 srcs.append("sim_ai_vs_ai")
                 quals.append(1.0)
@@ -354,7 +350,6 @@ def build_tactical_dataset(
         X=np.asarray(xs, dtype=np.float32),
         y=np.asarray(ys, dtype=np.int64),
         families=fams,
-        tracks=trks,
         run_ids=runs,
         sources=srcs,
         is_holdout=np.asarray(holdout_flags, dtype=bool),
@@ -372,7 +367,7 @@ def build_pace_dataset(
     rng = np.random.default_rng(seed)
     # Independent RNG for training-only heteroscedastic noise/drift domain randomization so holdout runs stay 100% untouched!
     aug_rng = np.random.default_rng(seed + 9999)
-    xs, ys, fams, trks, runs, n_cleans, holdouts = [], [], [], [], [], [], []
+    xs, ys, runs, n_cleans, holdouts = [], [], [], [], []
     rollout_sequences: List[Dict] = []
     train_rollout_sequences: List[Dict] = []
 
@@ -466,8 +461,6 @@ def build_pace_dataset(
 
                 xs.append(feat)
                 ys.append(true_clean_norms[lap + 1])
-                fams.append(fam_name)
-                trks.append(circuit.track_id)
                 runs.append(run_id)
                 n_cleans.append(n_eff)
                 holdouts.append(is_hold)
@@ -477,17 +470,14 @@ def build_pace_dataset(
                 if lap in (2, 4, 6) and lap + 3 < len(true_clean_norms):
                     seq_entry = {
                         "run_id": run_id,
-                        "family": fam_name,
                         "track_id": circuit.track_id,
                         "ref_lap_s": circuit.ref_lap_s,
                         "is_holdout": is_hold,
-                        "n_clean": n_eff,
                         "init_features": feat.copy(),
                         "rolling_est": rolling,
                         "future_norms": true_clean_norms[lap + 1: lap + 4],
                         "future_traffic": traffic_flags[lap + 1: lap + 4],
                         "future_quali": quali_flags[lap + 1: lap + 4],
-                        "track_fam": track_fam_start + n_eff,
                     }
                     if lap == 4:
                         rollout_sequences.append(seq_entry)
@@ -497,8 +487,6 @@ def build_pace_dataset(
     return PaceDataset(
         X=np.asarray(xs, dtype=np.float32),
         y=np.asarray(ys, dtype=np.float32),
-        families=fams,
-        tracks=trks,
         run_ids=runs,
         n_clean_obs=np.asarray(n_cleans, dtype=np.int32),
         is_holdout=np.asarray(holdouts, dtype=bool),
@@ -514,10 +502,6 @@ def fit_standardizer(X_train: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.nd
     fmin = X_train.min(axis=0).astype(np.float32)
     fmax = X_train.max(axis=0).astype(np.float32)
     return mean, std, fmin, fmax
-
-
-def apply_standardizer(X: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
-    return np.clip((X - mean) / np.maximum(1e-6, std), -8.0, 8.0).astype(np.float32)
 
 
 def group_train_val_split(run_ids: Sequence[str], is_holdout: np.ndarray, val_frac: float = 0.2, seed: int = 7) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:

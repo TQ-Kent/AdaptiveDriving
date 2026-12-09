@@ -93,14 +93,12 @@ The MPC planner matches player pace best in both modes with no fairness violatio
 
 | Document | Contents |
 |---|---|
-| `adaptive_racing_architecture_v1_2.md` | Main specification: components, fairness rules, two predictive loops |
-| `sequence_v1_2.md` | Phase order and exit gates |
-| `unified_racing_game_ai_complete_structure.md` | Component catalogue, ownership, message contracts, acceptance checklist |
-| `architecture_summary.md` | Short overview of the system |
-| `CLAUDE.md` | Engineering rules and invariants for contributors |
-| `PROGRESS_REPORT.md`, `MILESTONE2_REPORT.md` | Earlier milestones |
+| `docs/adaptive_racing_architecture_v1_2.md` | Main specification: components, fairness rules, two predictive loops |
+| `docs/sequence_v1_2.md` | Phase order and exit gates |
+| `docs/unified_racing_game_ai_complete_structure.md` | Component catalogue, ownership, message contracts, acceptance checklist |
+| `docs/architecture_summary.md` | Short overview of the system |
 | `Python/evaluation/evaluation_report.md` | Simulator benchmark results |
-| `FINAL_REPORT.md` | This report |
+| `docs/FINAL_REPORT.md` | This report |
 
 **How to run:**
 
@@ -108,7 +106,7 @@ The MPC planner matches player pace best in both modes with no fairness violatio
 - **Checks:** `Tools > Run Seam Self-Check`, and `Tools > AI > Verify Neural Model Parity (T07)`.
 - **Pace calibration:** `Tools > AI > Run Pace Sweep`.
 - **Duel data collection:** `Tools > AI > Run Tactical Duel Collection (100 Laps)` (20 AI-only races of 5 laps).
-- **Python:** `pip install -r Python/requirements.txt`, then the scripts in `Python/training` and `Python/evaluation`.
+- **Python:** `pip install -r Python/requirements.txt`, run tests with `pytest Python/tests`, and training/evaluation scripts in `Python/training` and `Python/evaluation`.
 - **Logs:** `Unity/Logs/race_log.txt` and `ai_telemetry.csv`, after each race.
 
 ## 5. Project demonstration
@@ -159,9 +157,9 @@ The race weekend, saves and extra circuits were added on the `polishing` branch 
 | M02 calibration | Matches the shipped driver and physics | Monza table rebuilt 30 Nov; its clean-air rows rest on a Unity pace sweep of 5 difficulty levels with 3 clean laps each, the rest interpolated. The track reference lap (Monza 43.0 s) is only the normalisation constant for player pace; the planner's target lap times cancel it out, so it does not bias proposals | Thin Monza data; no table for the new circuits |
 | Telemetry records | Run manifest, session and lap records, schema-checked | Record types exist; output is a text log, CSVs and the weekend save, with no manifest or schema checks | Runs can't be reproduced from the files alone |
 | Assemblies | 12 assemblies and an explicit composition root | One assembly; services built inside `RaceManager` | The compiler can't enforce dependency rules |
-| Unity evaluation and bots | Batch runners, scenario assertions, player bots in Unity | Batch and end-to-end scripts in `Unity/AgentScripts/` (need the Unity Pipeline CLI); bots only in the simulator | No player bots in Unity |
+| Unity evaluation and bots | Batch runners, scenario assertions, player bots in Unity | Editor self-checks (`Tools > Run Seam Self-Check`) and parity checks in Unity; player bots only in the Python simulator | No player bots in Unity |
 | Human evaluation | Opt-in playtests reported apart from simulation | 0 sessions | No evidence for human players |
-| Python environment | Reproducible tests | `requirements.txt` now lists scikit-learn; `Python/tests` has no `__init__.py`, so run it with pytest, not `unittest discover` | — |
+| Python environment | Reproducible tests | `requirements.txt` lists required dependencies; `Python/tests` has no `__init__.py`, so run it with `pytest Python/tests` | — |
 
 ### Recommended future work
 

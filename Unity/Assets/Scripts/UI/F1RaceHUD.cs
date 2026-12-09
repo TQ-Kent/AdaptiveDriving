@@ -35,9 +35,8 @@ namespace F1Racing.UI
                 DrawDash(new Rect(Screen.width - 572f, Screen.height - 156f, 270f, 140f), car2, "P2 · ARROWS");
 
             string cam = mainChaseCamera != null && mainChaseCamera.IsSplitScreen ? "split screen (V)" : "V view";
-            string fun = GameModeManager.FunMode ? " · M model · F front cam · B boxes" : "";
             GUI.Label(new Rect(290f, Screen.height - 30f, Screen.width - 290f - 350f, 22f),
-                $"Esc pause · {cam} · P first person · R reset · N map · L line{fun}", _hint ??= new GUIStyle(T.SmallCenter) { wordWrap = false });
+                $"Esc pause · {cam} · P first person · R reset · N map · L line", _hint ??= new GUIStyle(T.SmallCenter) { wordWrap = false });
         }
 
         private static void DrawDash(Rect r, F1CarController car, string subtitle)

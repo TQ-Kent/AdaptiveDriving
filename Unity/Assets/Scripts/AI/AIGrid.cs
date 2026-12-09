@@ -1,7 +1,5 @@
-using System;
 using System.Collections.Generic;
 using F1Racing.AI.Driving;
-using F1Racing.AI.Integration;
 using F1Racing.AI.Models;
 using F1Racing.Race;
 using F1Racing.Track;
@@ -14,11 +12,9 @@ namespace F1Racing.AI
     /// Composition root for AI opponents: turns the second car into an AI driver, clones it into the next
     /// grid slots, and gives each one a stable identity and livery. Created by GameModeManager on scene load.
     /// The difficulty is the player's manual menu choice, applied once here and locked for the race.
-    /// Debug keys: F8 pings the Python AI service, F7 asks it for a (not applied) difficulty proposal.
     /// </summary>
     public class AIGrid : MonoBehaviour
     {
-        public int pythonTimeoutMs = 250;
 
         // Official 2026 Formula 1 team livery colours (visual only).
         private static readonly Color McLarenPapaya   = new Color(1.00f, 0.50f, 0.00f); // #FF8000
@@ -72,9 +68,7 @@ namespace F1Racing.AI
         /// <summary>Per-grid copy (OpponentIdentity is a struct), so one grid can't change the shared roster.</summary>
         public OpponentIdentity[] identities = (OpponentIdentity[])Roster.Clone();
 
-        private const int RecentLapCount = 20;
         private readonly List<AIDriver> _drivers = new List<AIDriver>(22);
-        private readonly Queue<LapObservation> _recentLaps = new Queue<LapObservation>(RecentLapCount);
 
         public IReadOnlyList<AIDriver> Drivers => _drivers;
 
@@ -124,7 +118,6 @@ namespace F1Racing.AI
             {
                 var driver = cars[i].gameObject.AddComponent<AIDriver>();
                 driver.Init(racing[i], track, field, difficulty, line);
-                driver.LapObserved += Remember;
                 _drivers.Add(driver);
             }
 
@@ -140,47 +133,6 @@ namespace F1Racing.AI
                 }
                 for (int i = 0; i < _drivers.Count; i++) _drivers[i].PreloadScale(learned);
                 Debug.Log($"[Race] track learning: loaded {capped} capped line points from {TrackLearning.FilePath}");
-            }
-        }
-
-        private void OnDestroy()
-        {
-            for (int i = 0; i < _drivers.Count; i++)
-                if (_drivers[i] != null) _drivers[i].LapObserved -= Remember;
-        }
-
-        private void Remember(LapObservation lap)
-        {
-            _recentLaps.Enqueue(lap);
-            while (_recentLaps.Count > RecentLapCount) _recentLaps.Dequeue();
-        }
-
-        private void Update()
-        {
-            // Strictly zero GC when debug probe keys are not pressed.
-            if (GameInput.Down(KeyCode.F8)) Probe(new PythonAIClient.Request { type = "ping" });
-            if (GameInput.Down(KeyCode.F7) && _drivers.Count > 0)
-                Probe(new PythonAIClient.Request
-                {
-                    type = "recommend_difficulty",
-                    current = _drivers[0].Difficulty,
-                    laps = _recentLaps.ToArray(),
-                });
-        }
-
-        private async void Probe(PythonAIClient.Request request)
-        {
-            try
-            {
-                PythonAIClient.Reply reply = await PythonAIClient.Send(request, pythonTimeoutMs);
-                // Logged only: nothing is applied until the FairnessGovernor and DifficultyConfigApplier exist.
-                Debug.Log(reply == null
-                    ? $"[AI bridge] {request.type}: no valid reply (service down, timeout or invalid), keeping current setting"
-                    : $"[AI bridge] {request.type}: {JsonUtility.ToJson(reply)}");
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[AI bridge] {request.type}: probe exception: {ex.Message}");
             }
         }
     }

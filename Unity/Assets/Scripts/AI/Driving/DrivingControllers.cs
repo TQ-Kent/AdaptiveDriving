@@ -192,10 +192,6 @@ namespace F1Racing.AI.Driving
     /// <summary>D06: throttle/brake toward the target speed.</summary>
     public static class PaceController
     {
-        /// <summary>Backward-compatible 5-arg pace command (zero steering/slip trim).</summary>
-        public static void Command(float speed, float targetSpeed, PaceSettings pace, out float throttle, out float brake) =>
-            Command(speed, targetSpeed, pace, 0f, 0f, out throttle, out brake);
-
         /// <summary>
         /// Smooth throttle/brake controller with continuous coast-to-trail-brake blending and progressive corner-exit
         /// throttle modulation based on steering demand and sideslip angle.
@@ -269,25 +265,10 @@ namespace F1Racing.AI.Driving
     }
 
     /// <summary>
-    /// D04 interface (architecture v1.2 §2). The tactical layer only picks a lane (-1 left, 0 line, +1 right); D05/D06 drive
-    /// it and D08 can override it. Later variants (lookahead, world-model planner) plug in here beside the scripted baseline.
-    /// </summary>
-    public interface ITacticalDriver
-    {
-        /// <summary>At the start: stay in the grid lane until <paramref name="until"/>, even with a car ahead in it.</summary>
-        void HoldLane(float side, float until);
-        /// <summary>Corner attack: take <paramref name="side"/> until <paramref name="until"/> while that lane stays free.</summary>
-        void Commit(float side, float until);
-        /// <summary>Drop any held or committed lane (a dive backed out or ended).</summary>
-        void Release();
-        float Decide(float now, float gapAheadM, bool leftFree, bool rightFree, float preferredSide, float currentSide, float aggression);
-    }
-
-    /// <summary>
     /// D04 rule-based tactical driver: closing-speed-aware overtake initiation, corner-inside preferred-side selection,
     /// anti-weaving hysteresis, braking-zone lane lock, FIA one-move defensive discipline, and clean merge-back.
     /// </summary>
-    public sealed class ScriptedTacticalDriver : ITacticalDriver
+    public sealed class ScriptedTacticalDriver
     {
         private const float HoldSeconds = 2.0f;
         private const float DefendHoldSeconds = 2.2f;
@@ -323,7 +304,7 @@ namespace F1Racing.AI.Driving
         }
 
         /// <summary>
-        /// Backward-compatible ITacticalDriver entry point: returns -1 left, 0 centre, +1 right.
+        /// Basic entry point: returns -1 left, 0 centre, +1 right.
         /// With a car close ahead it moves to a free lane (preferred first), or stays in <paramref name="currentSide"/>
         /// when both are blocked.
         /// </summary>

@@ -142,7 +142,6 @@ namespace F1Racing.AI.Models
 
         public ModelManifest Manifest { get; }
         public bool IsValid { get; }
-        public double LastLatencyMs { get; private set; }
 
         private readonly MlpMemberSpec _member;
         private readonly ResSwiGLUSpec _resSpec;
@@ -312,43 +311,10 @@ namespace F1Racing.AI.Models
             return expectedIn == m.output_dim;
         }
 
-        /// <summary>Checks whether all raw features are finite, inside calibrated support bounds, and within RMS z-norm OOD bound.</summary>
-        public bool IsWithinSupport(float[] rawInput)
-        {
-            if (!IsValid || rawInput == null || rawInput.Length != _inDim) return false;
-            float zSqSum = 0f;
-            float[] mean = _featureMean;
-            float[] std = _clampedStd;
-            if (_hasBounds)
-            {
-                float[] sMin = _supportMin;
-                float[] sMax = _supportMax;
-                for (int i = 0; i < _inDim; i++)
-                {
-                    float x = rawInput[i];
-                    if (!float.IsFinite(x)) return false;
-                    if (x < sMin[i] || x > sMax[i]) return false;
-                    float z = (x - mean[i]) / std[i];
-                    zSqSum += z * z;
-                }
-            }
-            else
-            {
-                for (int i = 0; i < _inDim; i++)
-                {
-                    float x = rawInput[i];
-                    if (!float.IsFinite(x)) return false;
-                    float z = (x - mean[i]) / std[i];
-                    zSqSum += z * z;
-                }
-            }
-            return !_checkMahalanobis || zSqSum <= _maxZSqSum;
-        }
-
         /// <summary>
         /// Single-pass standardization + support inspection (zero GC).
         /// Returns false ONLY if any raw feature is non-finite or shape is invalid; outputs <paramref name="inSupport"/>
-        /// matching <see cref="IsWithinSupport"/> identically while filling clamped standardized features into <paramref name="normDst"/>.
+        /// while filling clamped standardized features into <paramref name="normDst"/>.
         /// </summary>
         internal bool StandardizeAndInspectSupport(float[] rawInput, float[] normDst, out bool inSupport)
         {
@@ -405,31 +371,6 @@ namespace F1Racing.AI.Models
                 float z = (x - mean[i]) / std[i];
                 normDst[i] = z < -8f ? -8f : (z > 8f ? 8f : z);
             }
-            return true;
-        }
-
-        /// <summary>Runs standardized forward pass writing raw model outputs into <paramref name="output"/> (zero GC on main thread).</summary>
-        public bool ForwardRaw(float[] rawInput, float[] output, out float latencyMs)
-        {
-            latencyMs = 0f;
-            if (!IsValid || rawInput == null || output == null
-                || rawInput.Length != _inDim || output.Length < _outDim)
-                return false;
-
-            long t0 = Stopwatch.GetTimestamp();
-            NeuralScratchWorkspace ws = AcquireScratch();
-            try
-            {
-                if (!StandardizeOnly(rawInput, ws.NormBuf)) return false;
-                if (!ForwardNormalized(rawInput, ws.NormBuf, output, ws)) return false;
-            }
-            finally
-            {
-                ReleaseScratch(ws);
-            }
-
-            LastLatencyMs = (Stopwatch.GetTimestamp() - t0) * TicksToMs;
-            latencyMs = (float)LastLatencyMs;
             return true;
         }
 
@@ -683,13 +624,6 @@ namespace F1Racing.AI.Models
             }
         }
 
-        /// <summary>Forward pass + temperature-scaled numerically-stable softmax (single member).</summary>
-        public bool ForwardSoftmax(float[] rawInput, float[] probs, out float latencyMs)
-        {
-            if (!ForwardRaw(rawInput, probs, out latencyMs)) return false;
-            return ApplyTemperatureSoftmax(probs, _outDim, Manifest.temperature);
-        }
-
         internal static bool ApplyTemperatureSoftmax(float[] logitsInPlace, int dim, float temperature)
         {
             float temp = Mathf.Max(0.05f, temperature);
@@ -739,8 +673,6 @@ namespace F1Racing.AI.Models
         public ModelManifest Manifest { get; }
         public bool IsAvailable => _members != null && _members.Length > 0;
         public int MemberCount => _members != null ? _members.Length : 0;
-        public float LastEpistemicJs { get; private set; }
-        public float LastLatencyMs { get; private set; }
 
         private readonly NeuralMlpNetwork[] _members;
         private readonly int _inDim;
@@ -779,9 +711,6 @@ namespace F1Racing.AI.Models
             _maxGateDim = maxGate;
             _primaryScratch = new EnsembleScratch(_inDim, _outDim, _maxEmbDim, _maxHiddenBufLen, _maxGateDim);
         }
-
-        public bool IsWithinSupport(float[] rawInput) =>
-            IsAvailable && _members[0].IsWithinSupport(rawInput);
 
         /// <summary>
         /// Runs all ensemble members (standardizing inputs once across all M members, 0 GC), writes mean calibrated
@@ -854,8 +783,6 @@ namespace F1Racing.AI.Models
 
                 epistemicJs = Mathf.Max(0f, hMean - memberEntropySum * invM);
                 latencyMs = (float)((Stopwatch.GetTimestamp() - t0) * NeuralMlpNetwork.TicksToMs);
-                LastEpistemicJs = epistemicJs;
-                LastLatencyMs = latencyMs;
                 return true;
             }
             finally
@@ -1047,7 +974,6 @@ namespace F1Racing.AI.Models
         public const string PaceEnsembleFile = "m01_pace_ensemble_manifest.json";
         public const string CalibratedPaceTableFile = "m02_pace_table.json";
 
-        private static NeuralMlpNetwork _tacticalResponseNet;
         private static TacticalResponseEnsembleModel _tacticalResponseEnsemble;
         private static PlayerPaceEnsembleModel _paceEnsemble;
         private static CalibratedAIPaceModel _calibratedAiPace;
@@ -1055,7 +981,6 @@ namespace F1Racing.AI.Models
 
         public static string ModelsDirectory => Path.Combine(Application.streamingAssetsPath, "AIModels");
 
-        public static NeuralMlpNetwork TacticalResponseNetwork { get { EnsureLoaded(); return _tacticalResponseNet; } }
         public static TacticalResponseEnsembleModel TacticalResponseEnsemble { get { EnsureLoaded(); return _tacticalResponseEnsemble; } }
         public static PlayerPaceEnsembleModel PaceEnsemble { get { EnsureLoaded(); return _paceEnsemble; } }
         public static CalibratedAIPaceModel CalibratedAIPace { get { EnsureLoaded(); return _calibratedAiPace; } }
@@ -1074,14 +999,11 @@ namespace F1Racing.AI.Models
             ModelManifest tacManifest = LoadManifest(tacPath);
             if (tacManifest != null)
             {
-                var net = new NeuralMlpNetwork(tacManifest, 0);
-                _tacticalResponseNet = net.IsValid ? net : null;
                 var ens = new TacticalResponseEnsembleModel(tacManifest);
                 _tacticalResponseEnsemble = ens.IsAvailable ? ens : null;
             }
             else
             {
-                _tacticalResponseNet = null;
                 _tacticalResponseEnsemble = null;
             }
             _paceEnsemble = LoadPaceEnsemble(Path.Combine(ModelsDirectory, PaceEnsembleFile));

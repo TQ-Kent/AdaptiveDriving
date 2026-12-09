@@ -35,12 +35,6 @@ namespace F1Racing.Race
         public static bool Ghost = false;
         /// <summary>v1.2 D04 variant for every AI: Scripted, NonInteractiveLookahead, ActionConditionedTemplate, or ActionConditionedNeural.</summary>
         public static TacticalVariant TacticalMode = TacticalVariant.ActionConditionedNeural;
-        /// <summary>Backward-compatible flag synced with <see cref="TacticalMode"/>.</summary>
-        public static bool LookaheadTactics
-        {
-            get => TacticalMode != TacticalVariant.Scripted;
-            set => TacticalMode = value ? TacticalVariant.ActionConditionedTemplate : TacticalVariant.Scripted;
-        }
         /// <summary>Challenge policy mode: CompetitiveSeason (locked for race) or AdaptiveTraining (opt-in bounded live updates).</summary>
         public static ChallengeMode ChallengeMode = ChallengeMode.CompetitiveSeason;
         /// <summary>Selected circuit; the scene that loads is the truth (GameModeManager syncs it on every race-scene load).</summary>
@@ -186,7 +180,6 @@ namespace F1Racing.Race
         public bool FlagOut { get; private set; }
         /// <summary>Red lights shown during the countdown (0..5).</summary>
         public int LightsOn { get; private set; }
-        public float LapLength => _lapLength;
         /// <summary>Car with the fastest valid lap so far (null if none).</summary>
         public RaceEntry FastestLap
         {

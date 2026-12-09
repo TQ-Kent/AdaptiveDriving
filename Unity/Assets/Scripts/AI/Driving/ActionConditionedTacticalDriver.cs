@@ -79,7 +79,6 @@ namespace F1Racing.AI.Driving
         private float _defendedExitM = float.NaN;
         private float _reengageCooldownUntil;
 
-        public TacticalVariant Variant => _variant;
         public Maneuver Committed => _committed;
         public ManeuverPlan LastPlan { get; private set; }
 

@@ -214,14 +214,6 @@ namespace F1Racing.AI.Adaptation
             _laps.Add(lap);
             return true;
         }
-
-        public void Clear()
-        {
-            _seenObservationIds.Clear();
-            _completedLapKeys.Clear();
-            _laps.Clear();
-            _standaloneSectors.Clear();
-        }
     }
 
     /// <summary>

@@ -20,9 +20,7 @@ DRIVER_VERSION = "v1.2-acwm"
 @dataclass(frozen=True)
 class CircuitSpec:
     track_id: str
-    length_km: float
     ref_lap_s: float
-    straight_fraction: float
     mean_curvature: float
     hairpin_apex_v_ms: float
     entry_speed_ms: float
@@ -32,9 +30,7 @@ class CircuitSpec:
 CIRCUITS: Dict[str, CircuitSpec] = {
     "MonzaScaled": CircuitSpec(
         track_id="MonzaScaled",
-        length_km=2.48,
         ref_lap_s=40.6,          # calibrated to real Unity Monza PaceSweep peak clean lap (~40.6s)
-        straight_fraction=0.68,
         mean_curvature=0.0085,
         hairpin_apex_v_ms=24.0,
         entry_speed_ms=64.0,
@@ -42,9 +38,7 @@ CIRCUITS: Dict[str, CircuitSpec] = {
     ),
     "SilverstoneStyle": CircuitSpec(
         track_id="SilverstoneStyle",
-        length_km=3.20,
         ref_lap_s=56.5,
-        straight_fraction=0.46,
         mean_curvature=0.0125,
         hairpin_apex_v_ms=28.0,
         entry_speed_ms=68.0,
@@ -52,9 +46,7 @@ CIRCUITS: Dict[str, CircuitSpec] = {
     ),
     "TightHairpinCircuit": CircuitSpec(
         track_id="TightHairpinCircuit",
-        length_km=2.15,
         ref_lap_s=46.8,
-        straight_fraction=0.38,
         mean_curvature=0.0165,
         hairpin_apex_v_ms=19.5,
         entry_speed_ms=58.0,
@@ -66,7 +58,6 @@ CIRCUITS: Dict[str, CircuitSpec] = {
 @dataclass(frozen=True)
 class PlayerBotFamily:
     """T02 Diverse PlayerBot family with distinct tactical tendencies, pace, consistency, learning & traffic sensitivity."""
-    family_id: str
     base_pace_norm: float        # ratio to reference lap time (1.00 = Expert AI, 1.25 = slower novice)
     lap_noise_std: float         # clean lap-to-lap variation (normalized)
     learning_rate_per_lap: float # within-weekend improvement rate (negative = gets faster)
@@ -81,28 +72,24 @@ class PlayerBotFamily:
 
 BOT_FAMILIES: Dict[str, PlayerBotFamily] = {
     "NormalLine": PlayerBotFamily(
-        family_id="NormalLine",
         base_pace_norm=1.08, lap_noise_std=0.014, learning_rate_per_lap=-0.004, pace_drift_per_lap=0.001,
         traffic_sensitivity_s=0.55, incident_prob=0.04, holdout=False,
         tactical_weights_ahead=(0.56, 0.18, 0.08, 0.08, 0.10),
         tactical_weights_behind=(0.48, 0.04, 0.18, 0.16, 0.14),
     ),
     "LateBraker": PlayerBotFamily(
-        family_id="LateBraker",
         base_pace_norm=1.03, lap_noise_std=0.018, learning_rate_per_lap=-0.003, pace_drift_per_lap=0.002,
         traffic_sensitivity_s=0.40, incident_prob=0.08, holdout=False,
         tactical_weights_ahead=(0.18, 0.44, 0.24, 0.09, 0.05),
         tactical_weights_behind=(0.12, 0.03, 0.64, 0.14, 0.07),
     ),
     "SwitchbackProne": PlayerBotFamily(
-        family_id="SwitchbackProne",
         base_pace_norm=1.05, lap_noise_std=0.013, learning_rate_per_lap=-0.005, pace_drift_per_lap=0.000,
         traffic_sensitivity_s=0.45, incident_prob=0.03, holdout=False,
         tactical_weights_ahead=(0.24, 0.14, 0.08, 0.44, 0.10),
         tactical_weights_behind=(0.18, 0.03, 0.12, 0.58, 0.09),
     ),
     "AggressiveDefender": PlayerBotFamily(
-        family_id="AggressiveDefender",
         base_pace_norm=1.12, lap_noise_std=0.020, learning_rate_per_lap=-0.002, pace_drift_per_lap=0.002,
         traffic_sensitivity_s=0.65, incident_prob=0.09, holdout=False,
         tactical_weights_ahead=(0.14, 0.58, 0.16, 0.08, 0.04),
@@ -110,14 +97,12 @@ BOT_FAMILIES: Dict[str, PlayerBotFamily] = {
     ),
     # Permanently held-out bot families for T04/T06 generalization testing!
     "CautiousLearner": PlayerBotFamily(
-        family_id="CautiousLearner",
         base_pace_norm=1.18, lap_noise_std=0.022, learning_rate_per_lap=-0.010, pace_drift_per_lap=0.000,
         traffic_sensitivity_s=0.85, incident_prob=0.05, holdout=True,
         tactical_weights_ahead=(0.45, 0.10, 0.05, 0.12, 0.28),
         tactical_weights_behind=(0.40, 0.02, 0.10, 0.18, 0.30),
     ),
     "ErraticDrifter": PlayerBotFamily(
-        family_id="ErraticDrifter",
         base_pace_norm=1.09, lap_noise_std=0.032, learning_rate_per_lap=-0.001, pace_drift_per_lap=0.005,
         traffic_sensitivity_s=0.75, incident_prob=0.14, holdout=True,
         tactical_weights_ahead=(0.22, 0.28, 0.22, 0.18, 0.10),

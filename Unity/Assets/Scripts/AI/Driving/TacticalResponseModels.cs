@@ -9,7 +9,6 @@ namespace F1Racing.AI.Driving
     /// </summary>
     public interface ITacticalResponseModel
     {
-        string ModelId { get; }
         bool IsNeural { get; }
         /// <summary>
         /// Fills <paramref name="probs"/> (length 5, ordered by <see cref="OpponentResponse"/>) with probabilities summing to 1.
@@ -25,7 +24,6 @@ namespace F1Racing.AI.Driving
     /// </summary>
     public sealed class TemplateTacticalResponseModel : ITacticalResponseModel
     {
-        public string ModelId => "template-v1.2";
         public bool IsNeural => false;
 
         public bool Predict(in DuelSnapshot s, in OpponentStyleEstimate style, in ManeuverCandidate cand, float[] probs, out bool supported)
@@ -105,7 +103,6 @@ namespace F1Racing.AI.Driving
         private readonly TemplateTacticalResponseModel _fallback = new TemplateTacticalResponseModel();
         private readonly float[] _features = new float[FeatureCount];
         private readonly float[] _templateScratch = new float[OpponentStyleEstimate.ResponseCount];
-        private float _lastLatencyMs;
         private float _lastEpistemicJs;
         private float _lastOodBlendAlpha;
 
@@ -115,10 +112,8 @@ namespace F1Racing.AI.Driving
         /// </summary>
         public float BlendLowFraction { get; set; } = DefaultBlendLowFraction;
 
-        public string ModelId => _ensemble != null && _ensemble.Manifest != null ? _ensemble.Manifest.model_version : "neural-unavailable";
         public bool IsNeural => _ensemble != null && _ensemble.IsAvailable;
         public int MemberCount => _ensemble != null ? _ensemble.MemberCount : 0;
-        public float LastLatencyMs => _lastLatencyMs;
         public float LastEpistemicJs => _lastEpistemicJs;
         public float LastOodBlendAlpha => _lastOodBlendAlpha;
 
@@ -140,12 +135,6 @@ namespace F1Racing.AI.Driving
         public NeuralTacticalResponseModel(TacticalResponseEnsembleModel ensemble)
         {
             _ensemble = ensemble;
-        }
-
-        /// <summary>Backward-compatible overload: upgrades a single-member network reference to its full manifest ensemble.</summary>
-        public NeuralTacticalResponseModel(NeuralMlpNetwork network)
-        {
-            _ensemble = network != null && network.IsValid ? new TacticalResponseEnsembleModel(network.Manifest) : null;
         }
 
         /// <summary>
@@ -195,7 +184,6 @@ namespace F1Racing.AI.Driving
 
         public bool Predict(in DuelSnapshot s, in OpponentStyleEstimate style, in ManeuverCandidate cand, float[] probs, out bool supported)
         {
-            _lastLatencyMs = 0f;
             _lastEpistemicJs = 0f;
             _lastOodBlendAlpha = 0f;
 
@@ -208,16 +196,14 @@ namespace F1Racing.AI.Driving
             }
 
             EncodeFeatures(s, style, cand, _features);
-            if (!_ensemble.PredictIfSupported(_features, probs, out float js, out float latencyMs))
+            if (!_ensemble.PredictIfSupported(_features, probs, out float js, out _))
             {
-                _lastLatencyMs = latencyMs;
                 _lastOodBlendAlpha = 1f;
                 _fallback.Predict(s, style, cand, probs, out _);
                 supported = false;
                 return false;
             }
 
-            _lastLatencyMs = latencyMs;
             _lastEpistemicJs = float.IsFinite(js) ? js : 0f;
 
             // Sanity-verify probability simplex before blending.

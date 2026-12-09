@@ -117,8 +117,7 @@
     "onnx_parity_max_diff": 4.76837158203125e-07,
     "json_parity_max_diff": 8.940696716308594e-08,
     "train_time_s": 26.71,
-    "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_manifest.json",
-    "onnx_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\tactical_response_0.onnx",
+    "manifest_path": "Python/artifacts/tactical_response_manifest.json",
     "cpu_latency_ensemble": {
       "n_members": 5,
       "p50_ms": 0.2559,
@@ -127,7 +126,7 @@
     }
   },
   "m02_calibration": {
-    "table_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m02_pace_table.json",
+    "table_path": "Python/artifacts/m02_pace_table.json",
     "driver_version": "v1.2-acwm",
     "num_tables": 6,
     "monotonic_verified": true,
@@ -191,7 +190,7 @@
     "onnx_parity_max_diff": 9.5367431640625e-07,
     "json_parity_max_diff": 1.1920928955078125e-07,
     "train_time_s": 20.89,
-    "manifest_path": "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Python\\artifacts\\m01_pace_ensemble_manifest.json",
+    "manifest_path": "Python/artifacts/m01_pace_ensemble_manifest.json",
     "cpu_latency_ensemble": {
       "n_members": 5,
       "p50_ms": 0.3321,
@@ -200,18 +199,8 @@
     }
   },
   "deployed_to_unity": [
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_manifest.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_0.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_1.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_2.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_3.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\tactical_response_4.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m02_pace_table.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_pace_ensemble_manifest.json",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_0.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_1.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_2.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_3.onnx",
-    "E:\\Study\\Year4\\CE1\\AdaptiveDriving\\Unity\\Assets\\StreamingAssets\\AIModels\\m01_member_4.onnx"
+    "Unity/Assets/StreamingAssets/AIModels/tactical_response_manifest.json",
+    "Unity/Assets/StreamingAssets/AIModels/m02_pace_table.json",
+    "Unity/Assets/StreamingAssets/AIModels/m01_pace_ensemble_manifest.json"
   ]
 }

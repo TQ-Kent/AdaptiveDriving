@@ -102,16 +102,6 @@ namespace F1Racing.AI.Driving
         public float PSwitchback;
         public float PYieldBackOut;
 
-        public float ProbabilityOf(OpponentResponse r) => r switch
-        {
-            OpponentResponse.HoldLine => PHoldLine,
-            OpponentResponse.DefendInside => PDefendInside,
-            OpponentResponse.LateBrake => PLateBrake,
-            OpponentResponse.Switchback => PSwitchback,
-            OpponentResponse.YieldBackOut => PYieldBackOut,
-            _ => 0f,
-        };
-
         public static OpponentStyleEstimate Neutral(string opponentId = "")
         {
             return new OpponentStyleEstimate
@@ -125,23 +115,6 @@ namespace F1Racing.AI.Driving
                 PLateBrake = 0.18f,
                 PSwitchback = 0.14f,
                 PYieldBackOut = 0.10f,
-            };
-        }
-
-        public static OpponentStyleEstimate FromProfile(string opponentId, float hold, float defend, float lateBrake, float switchback, float yield, int support)
-        {
-            float sum = Mathf.Max(1e-5f, hold + defend + lateBrake + switchback + yield);
-            return new OpponentStyleEstimate
-            {
-                OpponentId = opponentId ?? "",
-                SupportCount = Math.Max(0, support),
-                Uncertainty = 1f / (1f + Mathf.Max(0, support) * 0.25f),
-                IsNeutralPrior = support <= 0,
-                PHoldLine = hold / sum,
-                PDefendInside = defend / sum,
-                PLateBrake = lateBrake / sum,
-                PSwitchback = switchback / sum,
-                PYieldBackOut = yield / sum,
             };
         }
     }

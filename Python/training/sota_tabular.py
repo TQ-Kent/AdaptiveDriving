@@ -74,46 +74,6 @@ def make_warmup_cosine_scheduler(
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
 
-class AnchoredPriorRegularizer:
-    """Pearce et al. (AISTATS 2020) Bayesian Anchored Ensembling regularizer.
-
-    Pulls each ensemble member's parameters toward its own distinct random initialization anchor theta_{m,0}
-    instead of zero. In-distribution likelihood dominates (low NLL/ECE/disagreement), while out-of-distribution
-    directions revert toward distinct member priors -> genuine Bayesian epistemic OOD separation with ZERO
-    runtime/schema overhead.
-    """
-
-    def __init__(
-        self,
-        model: nn.Module,
-        strength: float = 1e-3,
-        plr_strength: float = 2e-3,
-        anchor_scale: float = 1.0,
-        include_head: bool = False,
-    ):
-        self.strength = float(strength)
-        self.plr_strength = float(plr_strength)
-        self._pairs: List[Tuple[nn.Parameter, torch.Tensor, float]] = []
-        for name, param in model.named_parameters():
-            if not param.requires_grad:
-                continue
-            if "plr_freq" in name and self.plr_strength > 0.0:
-                self._pairs.append((param, (param.detach() * float(anchor_scale)).clone(), self.plr_strength))
-            elif param.ndim >= 2 and self.strength > 0.0:
-                if (not include_head) and name.startswith("head."):
-                    continue
-                self._pairs.append((param, (param.detach() * float(anchor_scale)).clone(), self.strength))
-
-    def penalty(self) -> torch.Tensor:
-        if not self._pairs:
-            return torch.zeros((), dtype=torch.float32)
-        total = torch.zeros((), dtype=torch.float32)
-        for param, anchor, coeff in self._pairs:
-            diff = param - anchor
-            total = total + (0.5 * coeff) * torch.mean(diff * diff)
-        return total
-
-
 class ModelEMA:
     """Exponential Moving Average of trainable parameters with step-adaptive warmup decay."""
 
@@ -131,12 +91,6 @@ class ModelEMA:
         one_minus_d = 1.0 - d
         for k, p in model.named_parameters():
             self.shadow[k].mul_(d).add_(p.detach(), alpha=one_minus_d)
-
-    def state_dict_for(self, model: nn.Module) -> Dict[str, torch.Tensor]:
-        out = {k: v.detach().clone() for k, v in model.state_dict().items()}
-        for k, v in self.shadow.items():
-            out[k] = v.clone()
-        return out
 
     @torch.no_grad()
     def swap_into(self, model: nn.Module) -> Dict[str, torch.Tensor]:
@@ -203,7 +157,6 @@ class TabularResSwiGLUNet(nn.Module):
         target_mean: float = 0.0,
         target_std: float = 1.0,
         plr_freq_scale: float = 0.25,
-        feature_dropout: float = 0.0,
     ):
         super().__init__()
         self.in_dim = int(in_dim)
@@ -214,7 +167,6 @@ class TabularResSwiGLUNet(nn.Module):
         self.num_frequencies = int(num_frequencies)
         self.prior_skip_mode = prior_skip_mode
         self.prior_skip_index = int(prior_skip_index)
-        self.feature_dropout = float(max(0.0, min(0.5, feature_dropout)))
 
         mean_t = torch.as_tensor(feature_mean, dtype=torch.float32).reshape(1, in_dim)
         std_t = torch.clamp(torch.as_tensor(feature_std, dtype=torch.float32).reshape(1, in_dim), min=1e-6)
@@ -258,8 +210,6 @@ class TabularResSwiGLUNet(nn.Module):
 
     def forward(self, x_raw: torch.Tensor) -> torch.Tensor:
         z = torch.clamp((x_raw - self.feature_mean) / self.feature_std, -8.0, 8.0)
-        if self.training and self.feature_dropout > 0.0:
-            z = F.dropout(z, p=self.feature_dropout, training=True)
 
         if self.num_frequencies > 0 and self.plr_freq is not None:
             angles = (2.0 * math.pi) * z.unsqueeze(-1) * self.plr_freq.unsqueeze(0)
@@ -430,18 +380,7 @@ def forward_manifest_member_numpy(manifest: Dict, member_spec: Dict, raw_batch: 
             out = out + pw * np.log(style_p)
         return out.astype(np.float32)
 
-    # Legacy v1 sequential dense MLP
-    h = z
-    for layer in member_spec["layers"]:
-        w = np.asarray(layer["weights"], dtype=np.float32).reshape(layer["out_dim"], layer["in_dim"])
-        b = np.asarray(layer["bias"], dtype=np.float32)
-        h = h @ w.T + b
-        act = layer["activation"].lower()
-        if act == "relu":
-            h = np.maximum(h, np.float32(0.0))
-        elif act == "tanh":
-            h = np.tanh(h)
-    return h.astype(np.float32)
+    raise ValueError("Unsupported manifest member format: expected 'res_swiglu'")
 
 
 def ensemble_js_divergence(member_probs: np.ndarray) -> np.ndarray:

@@ -41,7 +41,7 @@ namespace F1Racing.Track
                 new Vector2(1050f, 1f), new Vector2(1240f, -1f), new Vector2(1840f, 1f),
                 new Vector2(480f, -1f), new Vector2(1030f, 1f), new Vector2(1230f, -1f), new Vector2(1810f, 1f), new Vector2(2330f, -1f),
             },
-            // Monza-style closed loop (clockwise), traced from Italy_Circuit.avif and scaled to ~2.5 km (45% of 5.793 km):
+            // Monza-style closed loop (clockwise), scaled to ~2.5 km (45% of 5.793 km):
             // main straight (heading +Z) -> Rettifilo chicane (T1-2) -> Curva Grande (T3) -> Roggia (T4-5) -> Lesmo 1-2
             // (T6-7) -> Serraglio straight -> Ascari (T8-10) -> back straight -> Parabolica (T11). Point 0 is the Parabolica
             // exit. Generated with an even ~30 m spacing; every corner keeps a centre-line radius of at least 16 m.

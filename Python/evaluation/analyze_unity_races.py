@@ -66,7 +66,6 @@ def _compute_group_metrics(rows: List[Dict[str, str]]) -> Dict[str, float]:
             "contacts": 0,
             "off_track": 0,
             "safety_override": 0,
-            "used_neural": 0,
             "used_fallback": 0,
             "non_holdline_resp": 0,
             "avg_support": 0.0,
@@ -81,7 +80,6 @@ def _compute_group_metrics(rows: List[Dict[str, str]]) -> Dict[str, float]:
     contacts = sum(r.get("had_contact") == "1" for r in rows)
     off = sum(r.get("had_off_track") == "1" for r in rows)
     ovrd = sum(float(r.get("safety_override_s", "0") or 0.0) > 0.0 for r in rows)
-    used_neural = sum(r.get("used_neural") == "1" for r in rows)
     used_fallback = sum(r.get("used_fallback") == "1" for r in rows)
     non_hold = sum(r.get("observed_response", "HoldLine") != "HoldLine" for r in rows)
     avg_supp = sum(int(r.get("style_support", "0") or 0) for r in rows) / n
@@ -97,7 +95,6 @@ def _compute_group_metrics(rows: List[Dict[str, str]]) -> Dict[str, float]:
         "contacts": contacts,
         "off_track": off,
         "safety_override": ovrd,
-        "used_neural": used_neural,
         "used_fallback": used_fallback,
         "non_holdline_resp": non_hold,
         "avg_support": avg_supp,
@@ -314,10 +311,8 @@ def summarize(logs_dir: str) -> Dict:
             f"{'StlBh%':>7} {'Abrt%':>6} {'Cont%':>6} {'OffT%':>6} {'NonHL%':>7}"
         )
         print("-" * 86)
-        maneuver_stats: Dict[str, Dict[str, float]] = {}
         for man, rs in sorted(by_maneuver.items(), key=lambda kv: -len(kv[1])):
             m = _compute_group_metrics(rs)
-            maneuver_stats[man] = m
             n = m["n"]
             print(
                 f"{man:<18} {n:5d} {_pct(n, len(rows)):>6} {_pct(m['passed'], n):>6} {_pct(m['kept_ahead'], n):>6} "

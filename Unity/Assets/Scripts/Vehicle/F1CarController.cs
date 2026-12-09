@@ -125,7 +125,6 @@ namespace F1Racing.Vehicle
         public const float AirDensity = 1.225f;
         /// <summary>Downforce per speed squared (N per (m/s)^2): 0.5 * rho * ClA. Used by the steering limit and the AI corner model.</summary>
         public float downforceCoefficient => 0.5f * AirDensity * liftAreaClA;
-        /// <summary>Speed (m/s) where full power equals drag plus rolling resistance (open DRS lowers drag).</summary>
         /// <summary>
         /// Full-throttle acceleration (m/s^2) at <paramref name="speed"/> on a straight, DRS shut, no tow: the motor's drive,
         /// traction and drag model. A read-only planning query (AI lookahead); it changes nothing.
@@ -809,10 +808,6 @@ namespace F1Racing.Vehicle
             return Mathf.MoveTowards(current, target, rate * dt);
         }
 
-        /// <summary>
-        /// Largest useful steer angle (deg) at <paramref name="speed"/> m/s: the kinematic angle for a turn
-        /// at <paramref name="latAccel"/> m/s^2 plus the tyre's peak slip, clamped to [minDeg, maxDeg].
-        /// </summary>
         /// <summary>Steering lock (deg) this car allows at <paramref name="speed"/> m/s; the same limit for player and AI.</summary>
         public float MaxSteerDegAt(float speed)
         {
@@ -822,6 +817,10 @@ namespace F1Racing.Vehicle
             return Mathf.Lerp(maxSteerAngleLowSpeed, gripLimit, steerAssist);
         }
 
+        /// <summary>
+        /// Largest useful steer angle (deg) at <paramref name="speed"/> m/s: the kinematic angle for a turn
+        /// at <paramref name="latAccel"/> m/s^2 plus the tyre's peak slip, clamped to [minDeg, maxDeg].
+        /// </summary>
         public static float GripSteerLimitDeg(float speed, float wheelbase, float latAccel, float peakSlipDeg, float minDeg, float maxDeg)
         {
             if (speed < 1f) return maxDeg;
@@ -869,9 +868,10 @@ namespace F1Racing.Vehicle
         private static float ForwardSlip(WheelCollider wc) =>
             wc != null && wc.GetGroundHit(out WheelHit h) ? h.forwardSlip : 0f;
 
-        // ---------------- Tyre FX setup (also used by Editor/Builders/F1CarBuilder) ----------------
+        // ---------------- Tyre FX setup ----------------
 
         private static Material _skidMat;
+        private static Material _smokeMat;
 
         /// <summary>Thin, flat, semi-transparent tyre mark lying on the road.</summary>
         public static void ConfigureSkidTrail(TrailRenderer trail)
@@ -906,7 +906,7 @@ namespace F1Racing.Vehicle
         public static void ConfigureTireSmoke(ParticleSystem ps)
         {
             if (ps == null) return;
-            ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = BoxExplosionFx.SmokeMaterial;
+            ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = GetTireSmokeMaterial();
 
             var main = ps.main;
             main.playOnAwake = false;
@@ -927,6 +927,42 @@ namespace F1Racing.Vehicle
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                 new[] { new GradientAlphaKey(0.6f, 0f), new GradientAlphaKey(0f, 1f) });
             color.color = fade;
+        }
+
+        private static Material GetTireSmokeMaterial()
+        {
+            if (_smokeMat != null) return _smokeMat;
+            Texture2D puff = MakePuffTexture(64);
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var m = new Material(sh) { name = "TireSmoke_Mat" };
+            m.SetTexture("_BaseMap", puff);
+            m.mainTexture = puff;
+            m.SetColor("_BaseColor", Color.white);
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            _smokeMat = m;
+            return _smokeMat;
+        }
+
+        private static Texture2D MakePuffTexture(int n)
+        {
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            var c = new Vector2(n * 0.5f, n * 0.5f);
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), c) / (n * 0.5f);
+                float noise = Mathf.PerlinNoise(x * 0.15f, y * 0.15f) * 0.35f + 0.65f;
+                float a = Mathf.Clamp01(1f - d);
+                t.SetPixel(x, y, new Color(1f, 1f, 1f, a * a * noise));
+            }
+            t.Apply();
+            return t;
         }
     }
 }
