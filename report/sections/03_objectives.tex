@@ -1,0 +1,46 @@
+\section{Objectives, Problem Description and Research Gaps}\label{sec:objectives}
+
+\subsection{Problem Description}
+
+The game simulates a race weekend for one human player and up to 21 AI opponents (22 cars in total) on a scaled circuit. Each AI driver $i$ has a stable identity, consisting of a name, a skill offset $s_i$ and tactical traits (aggression, late braking, defending, patience). A single \emph{main difficulty} $d \in [0,1]$ sets how hard the whole AI field pushes. The problem has two coupled parts.
+
+\paragraph{Challenge selection.} Before competitive qualifying, choose $d$ such that the AI field's expected lap time lies inside a target pace band around the player's predicted clean lap time. The player may have driven zero, a few, or many practice laps, some of which contain crashes, traffic or track-limit violations. After the player confirms $d$, it must not change during qualifying or the race. In an opt-in \emph{adaptive training} mode, $d$ may change at player lap boundaries in steps of at most $0.02$, subject to cooldown, incident holds and a freeze in the final laps.
+
+\paragraph{Tactical racing.} During a race, each AI driver must repeatedly decide whether to hold its line, follow in the slipstream, attack, defend or back out of a move, given the nearby cars. The decision must be stable (no weaving), must respect the sporting rules shared with the player, and must never override the low-level safety filter.
+
+\subsection{Fairness Invariants}
+
+The design specification fixes the following invariants, which act as hard constraints on every solution:
+\begin{enumerate}
+\item \textbf{Shared simulation.} Human and AI cars use the same physics and specifications. Adaptation never changes grip, engine power, collision rules, track limits or classification.
+\item \textbf{Competitive lock.} The accepted main difficulty is locked when qualifying begins and stays the same through the race. The qualifying review may update evidence but never the race difficulty.
+\item \textbf{Missing is not slow.} Skipped practice is recorded as missing data, never as a zero-second or slow lap. An unfinished lap is never extrapolated into a lap time.
+\item \textbf{Incidents are not pace.} A crash, spin, traffic-limited or invalid lap is not used as clean pace evidence, and a single incident does not lower the estimate.
+\item \textbf{Single authority.} The pipeline is \emph{model predicts $\rightarrow$ planner proposes $\rightarrow$ governor authorises $\rightarrow$ applier applies}. Only the applier writes difficulty, and only after approval.
+\item \textbf{Graceful degradation.} The game remains fully playable when learned models are missing, late, or return invalid values.
+\end{enumerate}
+
+\subsection{Objectives}
+
+From the problem and the invariants, five objectives follow:
+\begin{description}
+\item[O1] Build a playable F1-style race weekend in Unity with three circuits and a field of up to 22 cars that drives under shared physics and rules.
+\item[O2] Build a conventional AI driver that completes clean laps at any difficulty and races wheel-to-wheel without frequent crashes.
+\item[O3] Add an interaction-aware tactical layer whose decisions follow from predicted outcomes, and compare it with simpler tactical drivers under matched conditions.
+\item[O4] Recommend a difficulty that matches the player's pace better than a fixed default or a rule-based estimate, while respecting every fairness invariant.
+\item[O5] Train the learned components offline with leakage-free splits and calibrated uncertainty, and verify that Unity reproduces the Python models numerically.
+\end{description}
+
+\subsection{Research Gaps}
+
+The literature review (Section~\ref{sec:related}) and the objectives point to four gaps that this project addresses:
+\begin{enumerate}
+\item \textbf{Fair DDA in racing.} Commercial rubber-banding changes physics during the race. Little published work adapts racing opponents through \emph{driver behaviour only} and commits to the choice before the competitive part of the event.
+\item \textbf{Separation of authority.} Most DDA systems let the component that estimates difficulty also apply it. A separate governor that can reject, hold, queue or clamp a proposal, and an applier that re-checks the approval, are rarely described.
+\item \textbf{Sparse and messy evidence.} Players skip practice and crash. Few DDA methods distinguish missing evidence from poor performance, or report uncertainty to the player before a choice.
+\item \textbf{Cheap interaction-aware racecraft.} Interaction-aware planning is common in autonomous driving but expensive. A lightweight variant that runs for 21 cars in a game loop, with a learned opponent response and a safe fallback, is less explored.
+\end{enumerate}
+
+\subsection{Scope and Non-Goals}
+
+The following were deliberately excluded from scope by the specification: end-to-end RL driving, weather, pit stops, tyre compounds, fuel, safety cars, online training of network weights during play, and any forced winner or forced finishing gap. The human evaluation is planned but not yet run (Section~\ref{sec:limitations}).

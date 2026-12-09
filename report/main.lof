@@ -1,0 +1,13 @@
+\contentsline {figure}{\numberline {1}{\ignorespaces System overview. Solid arrows run during play, dashed arrows run offline. The red path, through the fairness governor, is the only path that changes difficulty (own representation).}}{17}{figure.caption.18}%
+\contentsline {figure}{\numberline {2}{\ignorespaces Weekend state machine. Practice may be skipped individually or all at once, but a skip never skips qualifying or the race. The lock is set when the pre-qualifying review is confirmed.}}{17}{figure.caption.19}%
+\contentsline {figure}{\numberline {3}{\ignorespaces Per-tick driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking.}}{18}{figure.caption.24}%
+\contentsline {figure}{\numberline {4}{\ignorespaces Tabular residual SwiGLU network shared by the player-pace model (M01) and the tactical response model. Five independently trained members form each ensemble.}}{24}{figure.caption.48}%
+\contentsline {figure}{\numberline {5}{\ignorespaces Simplified class diagram of the runtime. The red arrow is the only call that writes difficulty to AI drivers.}}{26}{figure.caption.52}%
+\contentsline {figure}{\numberline {6}{\ignorespaces Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle visible on the right was removed in the final clean-up.}}{27}{figure.caption.57}%
+\contentsline {figure}{\numberline {7}{\ignorespaces Pre-qualifying review after skipping all practice (left) and the weekend hub after the race (right), showing session statuses Skipped, Ended Early and Completed.}}{28}{figure.caption.58}%
+\contentsline {figure}{\numberline {8}{\ignorespaces Race view with the timing tower, minimap and driver panel (left), and in-race visuals with post-processing, tyre smoke and the shaped car body (right).}}{28}{figure.caption.59}%
+\contentsline {figure}{\numberline {9}{\ignorespaces Top views of the Hanoi-style street circuit (left) and the oval (right).}}{29}{figure.caption.60}%
+\contentsline {figure}{\numberline {10}{\ignorespaces Multi-step forecast error of the player-pace model over a three-lap horizon (232 held-out sequences).}}{32}{figure.caption.74}%
+\contentsline {figure}{\numberline {11}{\ignorespaces Clean pass, clean defence and contact rates of the four tactical drivers in the simulator.}}{33}{figure.caption.78}%
+\contentsline {figure}{\numberline {12}{\ignorespaces Pace-band error in competitive mode by amount of clean player evidence.}}{34}{figure.caption.80}%
+\contentsline {figure}{\numberline {13}{\ignorespaces Measured AI pace (M02 calibration) on the three circuits. Each point is the mean of three clean laps.}}{35}{figure.caption.81}%

@@ -1,0 +1,39 @@
+\section{Introduction}\label{sec:intro}
+
+\subsection{Background and Context}
+
+Racing is one of the oldest genres of video games, and opponent behaviour largely decides whether a race feels exciting or frustrating. An opponent field that is much faster than the player leaves the player alone at the back. A field that is much slower turns the race into a solitary time trial. Both cases miss the state of focused engagement that Csikszentmihalyi~\cite{csikszentmihalyi1990flow} describes as \emph{flow}, in which the challenge matches the skill of the person facing it. Dynamic difficulty adjustment (DDA) is the general family of techniques that try to keep a game inside this band by changing the challenge in response to the player~\cite{hunicke2005dda,zohaib2018dda}.
+
+In commercial racing games the most common DDA technique is \emph{rubber-banding}: cars that fall behind receive extra speed, and cars in the lead are slowed. The technique is cheap and effective at keeping the field together. It has, however, a clear cost. It changes the rules of the simulation in favour of whoever is losing, so a player who drives an excellent lap can see that lead erased by an opponent that is physically faster than the rules allow. Many players perceive this as cheating. In an F1-style game, where the appeal comes from a credible simulation of a sport with strict technical and sporting regulations, hidden physical advantages are particularly hard to justify.
+
+Formula~1 also offers a natural structure for a gentler form of adaptation. A real Grand Prix weekend consists of free practice sessions, a qualifying session that sets the starting grid, and the race. Practice produces evidence of each driver's pace before anything competitive is at stake. Qualifying then measures single-lap pace under pressure. This structure separates a phase in which skill can be estimated from a phase in which the result must be earned.
+
+\subsection{Motivation}
+
+The project starts from one design principle: \emph{adapt the challenge, not the rules}. All cars, human and AI, use the same vehicle physics, the same tyre and aerodynamic model, the same drag reduction system (DRS) and slipstream, and the same track-limit and penalty rules. Difficulty may change only how hard an AI driver chooses to push: how much of the available grip it uses in corners, how late it brakes, and how much throttle it applies. In competitive mode this difficulty is chosen before qualifying, shown to the player with its evidence and uncertainty, confirmed or overridden by the player, and then locked for qualifying and the race. A lead the player earns can therefore be kept.
+
+This principle raises two technical problems that drive the rest of the work.
+
+\begin{enumerate}
+\item \textbf{Choosing a good difficulty without changing it later.} If the challenge cannot be corrected during a competitive race, the recommendation before qualifying must be accurate. It must also be honest about how little evidence may exist, because practice is optional and a player may skip all of it.
+\item \textbf{Making fair opponents interesting.} When difficulty does not move cars together artificially, racing between cars has to come from the AI drivers themselves. They need to defend, attack and give up a hopeless move in ways that look plausible, without causing crashes.
+\end{enumerate}
+
+\subsection{Approach in Brief}
+
+The game addresses these problems with two predictive loops that share observations but not objectives. A \emph{tactical loop} runs inside each AI driver about ten times per second. It generates candidate manoeuvres, such as holding the racing line, defending the inside or attacking on the outside, and evaluates each one by rolling out a short future in which the nearby rival may react in one of five ways. A small neural ensemble predicts the probability of each reaction. A \emph{challenge loop} runs between sessions, or at lap boundaries in an opt-in training mode. It estimates the player's clean pace from quality-filtered evidence, predicts player and AI lap times over a three-lap horizon, and selects the difficulty that keeps the AI inside a target pace band with a constrained model predictive controller (MPC). Every proposal passes an independent \texttt{FairnessGovernor}, and only one component, the \texttt{DifficultyConfigApplier}, may write the result to the AI drivers.
+
+\subsection{Contributions}
+
+The work makes the following contributions:
+\begin{itemize}
+\item A playable Unity game with three circuits, a full race weekend (three optional practice sessions, a pre-qualifying review, solo qualifying and a race of up to 22 cars) and session-boundary saves.
+\item A conventional AI driving stack (racing line, speed profile, pure-pursuit steering, pace control, an independent safety filter and recovery) that drives under exactly the same physics as the player.
+\item An action-conditioned tactical world model with a learned opponent-response ensemble, compared against three alternative tactical drivers.
+\item A fairness-constrained challenge pipeline (evidence resolution, player-pace ensemble, calibrated AI-pace model, MPC, governor and single applier) with an audit trail for every decision.
+\item An offline Python and PyTorch training and release pipeline with grouped data splits, uncertainty calibration, ONNX export and numerical parity tests against the C\# runtime.
+\end{itemize}
+
+\subsection{Structure of this Report}
+
+Section~\ref{sec:related} reviews related work on difficulty adjustment, racing AI, model predictive control and uncertainty estimation. Section~\ref{sec:objectives} states the problem, the objectives and the research gaps. Section~\ref{sec:team} describes team organisation and workflow. Section~\ref{sec:approach} presents the proposed approach with its inputs, outputs, algorithms and system flow. Section~\ref{sec:impl} describes the implementation, user interface and technology stack. Section~\ref{sec:results} reports experiments in the Python simulator and in Unity, including statistical tests. Section~\ref{sec:conclusion} discusses the results, reflects on the teamwork and proposes future work.

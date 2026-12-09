@@ -1,0 +1,15 @@
+\contentsline {table}{\numberline {1}{\ignorespaces Qualitative comparison of adaptation approaches (own summary of the cited works). \text {$\mathsurround \z@ \mathchar "458$}{} = property present, -- = absent, ($\cdot $) = partly.}}{10}{table.caption.7}%
+\contentsline {table}{\numberline {2}{\ignorespaces Main responsibilities of each team member, reconstructed from the repository history (17 November -- 9 December 2026).}}{13}{table.caption.10}%
+\contentsline {table}{\numberline {3}{\ignorespaces Development phases, their exit gates and the dates on which the corresponding work was merged.}}{15}{table.caption.16}%
+\contentsline {table}{\numberline {4}{\ignorespaces Inputs and outputs of the two AI subsystems.}}{16}{table.caption.17}%
+\contentsline {table}{\numberline {5}{\ignorespaces Simplified sporting rules, applied identically to human and AI cars. Values are game choices for short races, not regulation text.}}{18}{table.caption.23}%
+\contentsline {table}{\numberline {6}{\ignorespaces Runtime code organisation (line counts at the final commit).}}{25}{table.caption.51}%
+\contentsline {table}{\numberline {7}{\ignorespaces Technology stack.}}{28}{table.caption.61}%
+\contentsline {table}{\numberline {8}{\ignorespaces Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE).}}{31}{table.caption.71}%
+\contentsline {table}{\numberline {9}{\ignorespaces Player-pace model M01 on 2088 held-out laps.}}{32}{table.caption.73}%
+\contentsline {table}{\numberline {10}{\ignorespaces M01 accuracy by amount of clean evidence (cold-start regimes).}}{32}{table.caption.75}%
+\contentsline {table}{\numberline {11}{\ignorespaces Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}}{33}{table.caption.77}%
+\contentsline {table}{\numberline {12}{\ignorespaces Pace-band error (s per lap) of the challenge planners, by amount of player evidence. Simulator, 3 circuits $\times $ 6 bot families.}}{34}{table.caption.79}%
+\contentsline {table}{\numberline {13}{\ignorespaces Unity race experiments (22 AI cars, Expert difficulty, 3 laps, 3 races per row). Values per race.}}{35}{table.caption.82}%
+\contentsline {table}{\numberline {14}{\ignorespaces Input features of the two learned models.}}{42}{table.caption.89}%
+\contentsline {table}{\numberline {15}{\ignorespaces Player-bot families used for training and evaluation. Base pace is relative to the reference lap; the last two families are never used for training.}}{43}{table.caption.90}%

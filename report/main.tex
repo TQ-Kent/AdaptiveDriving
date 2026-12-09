@@ -1,0 +1,99 @@
+% Adaptive Racing Game -- final project report (Springer LNCS template)
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage[htt]{hyphenat}
+\setlength{\emergencystretch}{3em}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small}
+
+% Facts only the team can supply are marked like this; replace before submission.
+\newcommand{\TBD}[1]{\textcolor{red}{[TO FILL: #1]}}
+
+\lstdefinestyle{cs}{
+  language=[Sharp]C,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!50!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=4pt,
+  frame=single, framerule=0.3pt, rulecolor=\color{gray!60},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, tabsize=2, xleftmargin=1.2em
+}
+\lstset{style=cs}
+
+\tikzset{
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=7mm, inner sep=3pt, fill=#1},
+  box/.default={white},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  dashedarr/.style={-{Stealth[length=2mm]}, thick, dashed},
+}
+
+\sloppy
+\raggedbottom
+\begin{document}
+
+\title{Adapt the Challenge, Not the Rules}
+\subtitle{An F1-Inspired Racing Game with Fair, Prediction-Based Opponent Difficulty and World-Model Racecraft}
+\titlerunning{Adapt the Challenge, Not the Rules}
+
+\author{
+  Phan Nguyen Thanh Quan \TBD{full name, matriculation no.}
+  \and Hoang Duc Tai \TBD{matriculation no.}
+  \and Dang Quoc An \TBD{matriculation no.}
+  \and Nguyen Trung Hieu \TBD{matriculation no.}
+}
+\authorrunning{Team \TBD{team no.}}
+\institute{Artificial Intelligence in Games, Prof. Dr. Doina Logofătu, Vietnamese German University\\
+  Team \TBD{team no.}, AI Project \TBD{project no.}\\
+  Repository: \url{https://github.com/TQ-Kent/AdaptiveDriving}}
+
+\maketitle
+
+\begin{abstract}
+  Racing games usually balance opponents with hidden ``rubber-banding'' that changes car speed or grip during a race, which players often see as unfair. This report presents an F1-inspired racing game, built in Unity and C\#, that adapts the challenge instead of the rules. Human and AI cars share identical physics and race rules. Difficulty changes only how hard each AI driver pushes, and in competitive mode it is fixed before qualifying. Two predictive loops are combined. A tactical loop lets each AI car choose among eight manoeuvres by rolling out short futures under five possible opponent responses, predicted by a small neural ensemble. A challenge loop recommends a difficulty with a three-lap model-predictive controller over a learned player-pace ensemble and a calibrated AI-pace model. Every proposal passes an independent fairness governor before a single applier may write it. In 1080 simulated duels per variant, the neural world-model driver raised the clean defence rate from 41.9\% to 60.2\% ($p<10^{-8}$) against a non-interactive lookahead, at equal contact rate. In simulation the predictive planner reduced pace-band error from 2.45\,s to 1.55\,s with zero fairness violations. No human study has yet been run.
+  \keywords{Dynamic difficulty adjustment \and Racing game AI \and Model predictive control \and World models \and Deep ensembles \and Fairness}
+\end{abstract}
+
+\clearpage
+\setcounter{tocdepth}{2}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\input{sections/abbreviations}
+
+\input{sections/01_introduction}
+\input{sections/02_related_work}
+\input{sections/03_objectives}
+\input{sections/04_teamwork}
+\input{sections/05_approach}
+\input{sections/06_implementation}
+\input{sections/07_results}
+\input{sections/08_conclusion}
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\appendix
+\input{sections/appendix}
+
+\end{document}
