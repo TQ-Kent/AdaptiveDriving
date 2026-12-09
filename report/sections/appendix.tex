@@ -1,17 +1,18 @@
 \section{Reproducing the Results}\label{app:repro}
 
+The repository contains the Unity project, the Python training and evaluation code, and the design documents.
 \begin{itemize}
-\item \textbf{Game.} Open the folder \texttt{Unity/} with Unity \texttt{6000.6.9f1} and play \texttt{Assets/Scenes/F1CircuitScene.unity}. Controls: \texttt{WASD} drive, \texttt{Shift} DRS, \texttt{Space} handbrake, \texttt{R} reset, \texttt{Esc} pause, \texttt{L} racing line, \texttt{T} tactical debug view.
-\item \textbf{Acceptance checks.} \texttt{Tools > Run Seam Self-Check}; \texttt{Tools > AI > Verify Neural Model Parity (T07)}.
-\item \textbf{Pace calibration.} \texttt{Tools > AI > Run Pace Sweep}; results are written to \texttt{Python/calibration/}.
-\item \textbf{Training and release.} From \texttt{Python/}: \texttt{pip install -r requirements.txt}, then \texttt{python -m training.release\_gate}. The gate report is written to \texttt{Python/artifacts/release\_gate\_report.json}.
-\item \textbf{Simulator benchmarks.} From \texttt{Python/}: \texttt{python -m evaluation.evaluate\_all}; results are in \texttt{Python/evaluation/evaluation\_report.md}.
-\item \textbf{Race logs.} After each race: \texttt{Unity/Logs/race\_log.txt} and \texttt{ai\_telemetry.csv}.
+\item \textbf{Game.} Open the Unity project with Unity~6 and start the main circuit scene. The player drives with the keyboard; one key toggles DRS, one resets the car, one shows the racing line and one shows the tactical debug view.
+\item \textbf{Acceptance checks.} The self-check and the model parity check are started from the editor's tools menu and print their results to the console.
+\item \textbf{Pace calibration.} A pace sweep, also started from the tools menu, drives the AI at five difficulty levels and writes the measured lap times to the calibration folder of the Python project.
+\item \textbf{Training and release.} After installing the Python requirements, one command trains both ensembles, runs the twelve release gates and writes a gate report.
+\item \textbf{Simulator benchmarks.} One command runs all tactical and planner comparisons of Section~\ref{sec:results} and writes a summary report.
+\item \textbf{Race logs.} Every race writes an event log and a telemetry file to the log folder of the Unity project.
 \end{itemize}
 
 \section{Model Inputs}\label{app:features}
 
-Table~\ref{tab:features} lists the raw input features of both learned models in the order the networks expect them. Missing laps are encoded by the masks, never by zeros.
+Table~\ref{tab:features} lists the inputs of both learned models in network order. Missing laps are encoded by masks, never by zeros.
 
 \begin{table}[H]
 \caption{Input features of the two learned models.}\label{tab:features}
@@ -20,30 +21,30 @@ Table~\ref{tab:features} lists the raw input features of both learned models in 
 \toprule
 Model & Features (in order) \\
 \midrule
-M01 player pace (16) & recent normalised pace 0--4; real-lap masks 0--4; rolling clean pace; pace trend; pace variation; track familiarity; traffic active; is qualifying \\
+M01 player pace (16) & last five normalised lap times; five real-lap masks; rolling clean pace; pace trend; pace variation; track familiarity; traffic flag; qualifying flag \\
 \addlinespace
-Tactical response (22) & opponent is ahead; gap; own speed; opponent speed; closing speed; own side; opponent side; corner side; braking distance in; scaled curvature; traffic; style probabilities (hold, defend, late brake, switchback, yield); style confidence; target side; late braking; is defend; is attack; is switchback \\
+Tactical response (22) & rival ahead or behind; gap; own speed; rival speed; closing speed; own side; rival side; corner side; braking distance; curvature; traffic; five style probabilities; style confidence; target side; late-braking flag; defence, attack and switchback flags \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Simulated Player-Bot Families}\label{app:bots}
 
-Table~\ref{tab:bots} gives the main parameters of the six simulated player families of Section~\ref{sec:offline}.
+Table~\ref{tab:bots} gives the main parameters of the six simulated player families.
 
 \begin{table}[H]
-\caption{Player-bot families used for training and evaluation. Base pace is relative to the reference lap; the last two families are never used for training.}\label{tab:bots}
+\caption{Player-bot families. Base pace is relative to the reference lap; the last two families are never used for training.}\label{tab:bots}
 \centering\scriptsize
 \begin{tabular}{@{}lccccc@{}}
 \toprule
 Family & Base pace & Lap noise & Learning per lap & Incident prob. & Held out \\
 \midrule
-NormalLine & 1.08 & 0.014 & $-0.004$ & 0.04 & no \\
-LateBraker & 1.03 & 0.018 & $-0.003$ & 0.08 & no \\
-SwitchbackProne & 1.05 & 0.013 & $-0.005$ & 0.03 & no \\
-AggressiveDefender & 1.12 & 0.020 & $-0.002$ & 0.09 & no \\
-CautiousLearner & 1.18 & 0.022 & $-0.010$ & 0.05 & yes \\
-ErraticDrifter & 1.09 & 0.032 & $-0.001$ & 0.14 & yes \\
+Normal line & 1.08 & 0.014 & $-0.004$ & 0.04 & no \\
+Late braker & 1.03 & 0.018 & $-0.003$ & 0.08 & no \\
+Switchback-prone & 1.05 & 0.013 & $-0.005$ & 0.03 & no \\
+Aggressive defender & 1.12 & 0.020 & $-0.002$ & 0.09 & no \\
+Cautious learner & 1.18 & 0.022 & $-0.010$ & 0.05 & yes \\
+Erratic drifter & 1.09 & 0.032 & $-0.001$ & 0.14 & yes \\
 \bottomrule
 \end{tabular}
 \end{table}

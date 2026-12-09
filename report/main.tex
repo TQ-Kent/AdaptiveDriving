@@ -1,5 +1,5 @@
 % Adaptive Racing Game -- final project report (Springer LNCS template)
-\documentclass[runningheads]{llncs}
+\documentclass{llncs}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -56,20 +56,21 @@
 \titlerunning{Adapt the Challenge, Not the Rules}
 
 \author{
-  Phan Nguyen Thanh Quan \TBD{full name, matriculation no.}
-  \and Hoang Duc Tai \TBD{matriculation no.}
-  \and Dang Quoc An \TBD{matriculation no.}
-  \and Nguyen Trung Hieu \TBD{matriculation no.}
+  Phan Nguyen Thanh Quan - 10423098
+  \and Hoang Duc Tai - 10423101
+  \and Dang Quoc An - 10423001
+  \and Nguyen Trung Hieu - 10423040
 }
-\authorrunning{Team \TBD{team no.}}
+
 \institute{Artificial Intelligence in Games, Prof. Dr. Doina Logofătu, Vietnamese German University\\
-  Team \TBD{team no.}, AI Project \TBD{project no.}\\
+  Team 2, Project 4\\
   Repository: \url{https://github.com/TQ-Kent/AdaptiveDriving}}
 
 \maketitle
+\pagestyle{plain}
 
 \begin{abstract}
-  Racing games usually balance opponents with hidden ``rubber-banding'' that changes car speed or grip during a race, which players often see as unfair. This report presents an F1-inspired racing game, built in Unity and C\#, that adapts the challenge instead of the rules. Human and AI cars share identical physics and race rules. Difficulty changes only how hard each AI driver pushes, and in competitive mode it is fixed before qualifying. Two predictive loops are combined. A tactical loop lets each AI car choose among eight manoeuvres by rolling out short futures under five possible opponent responses, predicted by a small neural ensemble. A challenge loop recommends a difficulty with a three-lap model-predictive controller over a learned player-pace ensemble and a calibrated AI-pace model. Every proposal passes an independent fairness governor before a single applier may write it. In 1080 simulated duels per variant, the neural world-model driver raised the clean defence rate from 41.9\% to 60.2\% ($p<10^{-8}$) against a non-interactive lookahead, at equal contact rate. In simulation the predictive planner reduced pace-band error from 2.45\,s to 1.55\,s with zero fairness violations. No human study has yet been run.
+  Racing games usually balance opponents with hidden ``rubber-banding'' that changes car speed or grip during a race, which players often see as unfair. This report presents an F1-inspired racing game, built in Unity and C\#, that adapts the challenge instead of the rules. Human and AI cars share identical physics and race rules. Difficulty changes only how hard each AI driver pushes, and in competitive mode it is fixed before qualifying. Two predictive loops are combined. A tactical loop lets each AI car choose among eight manoeuvres by rolling out short futures under five possible opponent responses, predicted by a small neural ensemble. A challenge loop recommends a difficulty with a three-lap model-predictive controller over a learned player-pace ensemble and a calibrated AI-pace model. Every proposal passes an independent fairness governor before a single applier may write it. In 1080 simulated duels per variant, the neural world-model driver raised the clean defence rate from 41.9\% to 60.2\% ($p<10^{-8}$) against a non-interactive lookahead, at equal contact rate. In simulation the predictive planner reduced pace-band error from 2.45\,s to 1.55\,s with zero fairness violations.
   \keywords{Dynamic difficulty adjustment \and Racing game AI \and Model predictive control \and World models \and Deep ensembles \and Fairness}
 \end{abstract}
 

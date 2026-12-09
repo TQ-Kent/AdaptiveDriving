@@ -1,104 +1,116 @@
-\section{Implementation Details}\label{sec:impl}
+\section{Implementation}\label{sec:impl}
 
 \subsection{Architecture}
 
-The game is a Unity~6 project (\texttt{6000.6.9f1}) using the Universal Render Pipeline. All runtime code is written in C\# and organised in folders that follow the responsibility groups of the specification (Table~\ref{tab:modules}). The runtime code comprises about 15\,200 lines in 50 files; editor tools and the self-checks (about 3\,700 lines) are kept in a separate editor-only folder so that they are not shipped with the game.
+The game is a Unity~6 project with the Universal Render Pipeline. The runtime code (about 15\,200 lines of C\# in 50 files) is organised by the responsibility groups of the specification (Table~\ref{tab:modules}); editor tools and self-checks (about 3\,700 lines) are kept separate and are not shipped.
 
 \begin{table}[tbp]
-\caption{Runtime code organisation (line counts at the final commit).}\label{tab:modules}
+\caption{Runtime code organisation.}\label{tab:modules}
 \centering\scriptsize
 \begin{tabularx}{\textwidth}{@{}l X r@{}}
 \toprule
-Folder & Main classes and responsibility & Lines \\
+Module & Responsibility & Lines \\
 \midrule
-\texttt{Track} & \texttt{TrackLayouts} (per-circuit data), \texttt{CatmullRomSpline}, \texttt{F1TrackGenerator}, \texttt{TrackProgress} (lap distance and valid lap counting) & 1\,100 \\
-\texttt{Vehicle} & \texttt{F1CarController} (shared physics, aero, DRS, tow, resets), \texttt{VehicleCommand}, \texttt{GameInput} & 1\,100 \\
-\texttt{Race} & \texttt{RaceManager} (sessions, timing, standings), \texttt{RaceRules}, \texttt{WeekendFlow}, \texttt{WeekendSessionController}, \texttt{RaceLog} & 2\,100 \\
-\texttt{AI/Driving} & \texttt{AIDriver}, \texttt{DrivingControllers} (path follower, pace controller, safety filter, recovery, corner memory), \texttt{RacingLine}, \texttt{SpeedProfile}, \texttt{PaceProfileMapper}, tactical drivers, world model, lattice planner, style estimator & 5\,600 \\
-\texttt{AI} & \texttt{AIGrid} (driver roster and spawning), \texttt{PaceSweep} (M02 calibration runs), \texttt{TacticalDuelCollector} (duel data for training) & 600 \\
-\texttt{AI/Models} & \texttt{NeuralMlpRuntime} (model registry, M01 and response ensembles), \texttt{CalibratedAIPaceModel} (M02, M03) & 1\,500 \\
-\texttt{AI/Adaptation} & \texttt{PlayerProfileAndEvidence} (quality gate, resolver, estimator, qualifying review), \texttt{MPCChallengePlanner} & 1\,200 \\
-\texttt{Policy} & \texttt{ChallengePolicyAndGovernor} (policy service, governor, applier, audit log) & 390 \\
-\texttt{UI}, \texttt{Camera} & \texttt{GameModeManager} (start-up), \texttt{RaceHUD}, \texttt{RaceTheme}, \texttt{F1MiniMap}, cameras, post-processing, audio & 1\,650 \\
+Track & Circuit data, spline, track generation, lap distance and validity & 1\,100 \\
+Vehicle & Shared car physics, aerodynamics, DRS, slipstream, resets, input & 1\,100 \\
+Race & Sessions, timing, standings, rules, race weekend, logging & 2\,100 \\
+AI driving & Driver pipeline, racing line, speed profile, pace mapping, tactical drivers, world model, style estimation & 5\,600 \\
+AI tools & Driver roster and spawning, pace sweeps, duel data collection & 600 \\
+AI models & Network runtime, model registry, AI-pace and gap models & 1\,500 \\
+Adaptation & Lap quality, evidence resolution, pace estimate, qualifying review, MPC planner & 1\,200 \\
+Policy & Challenge policy, governor, applier, audit log & 390 \\
+UI and camera & Start-up, menus, head-up display, minimap, cameras, post-processing, audio & 1\,650 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Figure~\ref{fig:classes} shows the main runtime classes and their relations. \texttt{GameModeManager} runs when a scene loads, selects the session type and spawns the AI field through \texttt{AIGrid}. \texttt{RaceManager} owns the session: countdown, timing, positions and results. It also builds the adaptation services (policy, governor, applier, planner) for the session, which acts as the composition root of the adaptation pipeline. Each AI car carries one \texttt{AIDriver} that produces a \texttt{VehicleCommand} for the shared \texttt{F1CarController}, exactly as \texttt{GameInput} does for the human.
+Figure~\ref{fig:classes} shows the main components. A start-up manager selects the session and spawns the AI field. The race manager owns timing and results and creates the adaptation services for each session. Each AI car has one driver that produces a command for the shared car model, exactly as the input device does for the human player.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}[
-  cls/.style={draw, fill=#1, font=\tiny\ttfamily, align=center, inner sep=2pt, minimum width=20mm, minimum height=5mm},
-  cls/.default={white},
-  node distance=4mm and 3mm]
-\node[cls=gray!10] (gmm) at (0,0) {GameModeManager};
-\node[cls=blue!8] (rm) at (-28mm,-10mm) {RaceManager};
-\node[cls=blue!8] (grid) at (0,-10mm) {AIGrid};
-\node[cls=blue!8] (wf) at (34mm,-10mm) {WeekendFlow};
-\node[cls=violet!12] (mpc) at (-28mm,-20mm) {MPCChallenge\\Planner};
-\node[cls=violet!12] (m01) at (-52mm,-20mm) {PlayerPace\\Ensemble (M01)};
-\node[cls=orange!15] (drv) at (0,-20mm) {AIDriver};
-\node[cls=blue!8] (wsc) at (34mm,-20mm) {WeekendSession\\Controller};
-\node[cls=violet!12] (gov) at (-28mm,-33mm) {FairnessGovernor};
-\node[cls=violet!12] (m02) at (-52mm,-33mm) {CalibratedAI\\PaceModel (M02/M03)};
-\node[cls=orange!15] (ctl) at (0,-33mm) {DrivingControllers};
-\node[cls=orange!15] (tac) at (24mm,-33mm) {ITacticalDriver};
-\node[cls=orange!15] (wm) at (48mm,-33mm) {ActionConditioned\\WorldModel};
-\node[cls=violet!12] (app) at (-28mm,-46mm) {DifficultyConfig\\Applier};
-\node[cls=green!10] (car) at (0,-46mm) {F1CarController};
-\node[cls=green!10] (inp) at (24mm,-46mm) {GameInput};
-\node[cls=red!10] (nn) at (48mm,-46mm) {TacticalResponse\\Ensemble};
+  cls/.style={draw, fill=#1, font=\tiny, align=center, inner sep=2pt, minimum width=20mm, minimum height=5mm},
+  cls/.default={white}]
+\node[cls=gray!10] (gmm) at (0,0) {Start-up manager};
+\node[cls=blue!8] (rm) at (-28mm,-10mm) {Race manager};
+\node[cls=blue!8] (grid) at (0,-10mm) {AI grid};
+\node[cls=blue!8] (wf) at (34mm,-10mm) {Race weekend};
+\node[cls=violet!12] (mpc) at (-28mm,-20mm) {MPC planner};
+\node[cls=violet!12] (m01) at (-52mm,-20mm) {Player-pace\\model (M01)};
+\node[cls=orange!15] (drv) at (0,-20mm) {AI driver};
+\node[cls=blue!8] (wsc) at (34mm,-20mm) {Session\\controller};
+\node[cls=violet!12] (gov) at (-28mm,-33mm) {Fairness governor};
+\node[cls=violet!12] (m02) at (-52mm,-33mm) {AI-pace and gap\\models (M02/M03)};
+\node[cls=orange!15] (ctl) at (0,-33mm) {Driving controllers};
+\node[cls=orange!15] (tac) at (24mm,-33mm) {Tactical driver};
+\node[cls=orange!15] (wm) at (48mm,-33mm) {World model};
+\node[cls=violet!12] (app) at (-28mm,-46mm) {Applier};
+\node[cls=green!10] (car) at (0,-46mm) {Shared car model};
+\node[cls=green!10] (inp) at (24mm,-46mm) {Player input};
+\node[cls=red!10] (nn) at (48mm,-46mm) {Response\\ensemble};
 \draw[arr] (gmm)--(rm); \draw[arr] (gmm)--(grid); \draw[arr] (gmm)--(wf);
 \draw[arr] (grid)--node[right,font=\tiny]{1..21}(drv);
 \draw[arr] (drv)--(ctl); \draw[arr] (drv)--(tac); \draw[arr] (tac)--(wm); \draw[arr] (wm)--(nn);
-\draw[arr] (ctl)--node[right,font=\tiny]{VehicleCommand}(car); \draw[arr] (inp)--(car);
+\draw[arr] (ctl)--node[right,font=\tiny]{command}(car); \draw[arr] (inp)--(car);
 \draw[arr] (rm)--(mpc); \draw[arr] (mpc)--(gov); \draw[arr] (gov)--(app);
 \draw[arr] (mpc)--(m01); \draw[arr] (mpc.south west)--(m02.north east);
-\draw[arr, red!70!black] (app.east) -- ++(3mm,0) |- node[pos=0.2,sloped,above,font=\tiny]{SetDifficulty} (drv.west);
+\draw[arr, red!70!black] (app.east) -- ++(3mm,0) |- node[pos=0.2,sloped,above,font=\tiny]{set difficulty} (drv.west);
 \draw[arr] (wf)--(wsc);
 \end{tikzpicture}
-\caption{Simplified class diagram of the runtime. The red arrow is the only call that writes difficulty to AI drivers.}\label{fig:classes}
+\caption{Main runtime components. The red arrow is the only path that writes difficulty to the AI drivers.}\label{fig:classes}
 \end{figure}
 
-\paragraph{Contracts.} Data crosses component boundaries as immutable value types: \texttt{VehicleCommand}, \texttt{LapSummary}, \texttt{AdaptationProposal}, \texttt{ChallengeContext}, \texttt{ApprovedDifficultyConfig} and \texttt{DecisionAuditRecord}. Every command and model output is validated: non-finite values are rejected and ranges are clamped as the contract requires. Authoring defaults (for example the driver roster) are copied into runtime state per session, so changing one opponent never mutates a shared asset.
+Data crosses component boundaries as immutable records (commands, lap summaries, proposals, approved configurations and audit records). Every command and model output is validated: non-finite values are rejected and ranges are clamped. The networks run in-process in C\# without an external inference library. Python exports each ensemble as a JSON file with weights, normalisation, feature order and a hash; the runtime evaluates it with pre-allocated buffers, so inference causes no garbage collection during a race. A model whose file does not match the expected schema is reported as unavailable, and the drivers and planner fall back to templates and the rule-based planner. ONNX~\cite{onnx} exports are used offline for parity tests.
 
-\paragraph{Model runtime.} The learned models run in-process in C\# without an external inference library. Python exports each ensemble as a JSON manifest that contains the weights, the normalisation buffers, the feature order and a hash. \texttt{NeuralMlpRuntime} evaluates the networks with pre-allocated buffers, so inference creates no garbage-collection pressure during a race. The \texttt{ModelRegistry} loads the manifests, checks schema and version, and reports a model as unavailable if anything does not match; the drivers and the planner then fall back to templates and the rule-based planner. ONNX~\cite{onnx} exports of the same models are used offline for parity tests.
+The race weekend state survives scene changes and is saved as JSON at every session boundary (stage, session records, difficulty and lock, grid, qualifying times and accepted laps). Every user action carries a transition token, so a double click advances the weekend only once. Qualifying is solo: the player drives one timed lap, and AI qualifying times come from the AI-pace model at the locked difficulty plus each driver's skill offset. Cars without a valid time start at the back, in their original order. A failed save shows a retry button that writes the file again without advancing the weekend. A session interrupted by quitting restarts from its beginning on reload; exact mid-session restoration is not supported.
 
-\paragraph{Weekend flow and saves.} \texttt{WeekendFlow} is a static coordinator that survives scene reloads and holds the session controller, the selected circuit, the grid and the qualifying results. Every user action carries a transition token (button identity and stage), which makes ``skip'' and ``end session'' idempotent: a double click advances the weekend only once. At every session boundary the state is saved as JSON: stage, session records, accepted difficulty and lock, grid, qualifying times and the accepted lap summaries. The player profile is rebuilt on load by re-ingesting those laps. A failed save shows a retry button that writes the file again without a second transition. An interrupted session restarts on reload; exact mid-session restoration is not claimed.
+\subsection{Enforcing the Invariants in Code}
 
-\paragraph{Qualifying.} Qualifying is solo: the player completes a run-up lap and one timed flying lap. AI qualifying times are drawn from M02 at the locked difficulty with each driver's skill offset, so the AI grid follows the same calibrated pace model that the planner uses. The grid is sorted by valid times; cars with an invalid or missing time start behind, in their original order.
+Several implementation choices make the fairness invariants easy to verify by reading the code.
+
+\paragraph{One write path.} Exactly one method in the code base changes an AI driver's difficulty, and only the applier calls it. The applier does not trust the governor's decision alone: it reads the live policy state again and repeats the lock, version and session checks immediately before writing. A proposal that was approved before a session change is therefore refused after it.
+
+\paragraph{Fixed check order in the governor.} The governor runs its checks in the order of Algorithm~\ref{alg:governor}: invalid values first, then stale versions and expiry, then the competitive lock, and only then the training-mode rules. Every exit writes an audit record with a reason code, so every refused or modified proposal can be traced after a race. The competitive lock is enforced by two short conditions, one for qualifying and one for the race.
+
+\paragraph{Difficulty without physics access.} The pace mapper is a pure function from difficulty and skill offset to the three driver settings of Section~\ref{sec:driver}. It has no reference to the car model, so difficulty cannot change grip, power or mass. Non-finite inputs map to the slowest setting.
+
+\paragraph{Cheap planning.} The speed profile, including the backward braking pass, is computed once per lane at the start of a session, so a physics tick only reads a precomputed table. In the MPC, the player forecasts are computed once per planning call and reused for every candidate difficulty sequence; the search over candidates then needs only table look-ups and arithmetic.
 
 \subsection{User Interface}
 
-The interface uses Unity's immediate-mode GUI with a custom broadcast-style theme (dark panels, red accent, purple for the fastest lap and green for a personal best). The main menu (Fig.~\ref{fig:menu}) offers a new or continued race weekend, a quick race, and a research and settings panel with the tactical mode, challenge mode, ghost cars, racing-line display and tactical debug view.
+The menus and head-up display use a broadcast-style theme. The main menu (Fig.~\ref{fig:menu}) offers a race weekend, a quick race and a research panel with the tactical mode, challenge mode and debug views.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.49\textwidth]{figures/menu_home.png}\hfill
 \includegraphics[width=0.49\textwidth]{figures/menu_tab2.png}
-\caption{Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle visible on the right was removed in the final clean-up.}\label{fig:menu}
+\caption{Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle on the right was later removed.}\label{fig:menu}
 \end{figure}
 
-The pre-qualifying review (Fig.~\ref{fig:review}, left) is the most important screen for the fairness principle. It shows the evidence source and the effective number of clean laps, the recommended challenge with its uncertainty and the planner that produced it, and four manual levels. The example shows a cold start in which all practice was skipped: the review labels the recommendation as a default with high uncertainty ($\pm0.25$) and explicitly says it is not a measurement of skill. Confirming locks the challenge. The weekend hub (Fig.~\ref{fig:review}, right) shows the status of each session; skipped practice appears as \emph{Skipped}, not as slow pace.
+The pre-qualifying review (Fig.~\ref{fig:review}, left) is the key screen for fairness. It shows the evidence source, the number of clean laps, the recommended challenge with its uncertainty and four manual levels. In the example all practice was skipped: the review labels the recommendation as a default with high uncertainty and states that it is not a measurement of skill. The weekend hub (Fig.~\ref{fig:review}, right) shows skipped practice as skipped, not as slow pace. Practice sessions (Fig.~\ref{fig:practice}, left) can be run, ended early or skipped; a lap that is unfinished when the player ends a session is stored as incomplete. Races start from standing with five start lights (Fig.~\ref{fig:practice}, right).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/hub_fp1.png}\hfill
+\includegraphics[width=0.49\textwidth]{figures/race_lights.png}
+\caption{Weekend hub before the first practice session (left) and race start with the start lights (right).}\label{fig:practice}
+\end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.49\textwidth]{figures/hub_review.png}\hfill
 \includegraphics[width=0.49\textwidth]{figures/hub_complete.png}
-\caption{Pre-qualifying review after skipping all practice (left) and the weekend hub after the race (right), showing session statuses Skipped, Ended Early and Completed.}\label{fig:review}
+\caption{Pre-qualifying review after skipping all practice (left) and weekend hub after the race (right).}\label{fig:review}
 \end{figure}
 
-During a session the head-up display (Fig.~\ref{fig:hud}) shows the timing tower with intervals and penalties, a minimap, the speed, gear and DRS state, and the camera mode. Clicking a name in the tower switches the camera to that car, which is useful for watching AI-only races. Two debug overlays support research: \texttt{L} draws the racing line, and \texttt{T} shows each AI's candidate manoeuvres, forecasts and utilities.
+During a session the display shows the timing tower, a minimap, speed, gear and DRS state (Fig.~\ref{fig:hud}). Debug overlays show the racing line and each AI's candidate manoeuvres and utilities. Figure~\ref{fig:circuits} shows the two circuits added in the final phase.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.49\textwidth]{figures/race_hud.png}\hfill
 \includegraphics[width=0.49\textwidth]{figures/fx_race.png}
-\caption{Race view with the timing tower, minimap and driver panel (left), and in-race visuals with post-processing, tyre smoke and the shaped car body (right).}\label{fig:hud}
+\caption{Race view with timing tower and minimap (left), and in-race visuals (right).}\label{fig:hud}
 \end{figure}
-
-Figure~\ref{fig:circuits} shows the two circuits added in the final phase. Both are generated from control points like the Monza-style circuit, and both received their own pace sweep.
 
 \begin{figure}[t]
 \centering
@@ -109,7 +121,7 @@ Figure~\ref{fig:circuits} shows the two circuits added in the final phase. Both 
 
 \subsection{Technology Stack}
 
-Table~\ref{tab:stack} lists the tools and libraries. No third-party Unity packages beyond Unity's own render pipeline and input system are used at runtime; model inference is self-written to keep the runtime dependency-free and deterministic.
+Table~\ref{tab:stack} lists the tools. No third-party Unity packages are used at runtime beyond Unity's render pipeline and input system.
 
 \begin{table}[tbp]
 \caption{Technology stack.}\label{tab:stack}
@@ -118,77 +130,12 @@ Table~\ref{tab:stack} lists the tools and libraries. No third-party Unity packag
 \toprule
 Area & Tools \\
 \midrule
-Game engine & Unity 6 (\texttt{6000.6.9f1}), Universal Render Pipeline, Unity physics (PhysX wheel colliders)~\cite{unity6docs} \\
-Game code & C\# (.NET Standard 2.1 profile), immediate-mode GUI \\
-Training & Python 3.11, PyTorch~\cite{paszke2019pytorch}, NumPy, scikit-learn~\cite{pedregosa2011sklearn} (isotonic calibration~\cite{barlow1972isotonic}) \\
-Model exchange & JSON manifests for the game; ONNX~\cite{onnx} for parity tests \\
-Tooling & Git, GitHub, Git LFS; Unity editor self-checks; shell scripts for batch races; Claude Code~\cite{anthropic2026claudecode} as coding assistant \\
+Game engine & Unity 6, Universal Render Pipeline, PhysX wheel colliders~\cite{unity6docs} \\
+Game code & C\# \\
+Training & Python 3.11, PyTorch~\cite{paszke2019pytorch}, NumPy, scikit-learn~\cite{pedregosa2011sklearn} \\
+Model exchange & JSON for the game; ONNX~\cite{onnx} for parity tests \\
+Tooling & Git, GitHub, Git LFS; editor self-checks; batch race scripts; Claude Code~\cite{anthropic2026claudecode} \\
 Report & \LaTeX{} with the Springer LNCS class \\
 \bottomrule
 \end{tabularx}
 \end{table}
-
-\subsection{Code Highlights}
-
-\paragraph{Fairness governor.} Listing~\ref{lst:gov} shows the start of the governor. The checks run in a fixed order, and every exit goes through \texttt{Emit}, which writes the audit record. The competitive lock is enforced by two short conditions, which makes it easy to verify.
-
-\begin{lstlisting}[caption={Order of checks in \texttt{FairnessGovernor.Evaluate} (shortened).},label={lst:gov}]
-// 1. Validate finite value and bounds.
-if (!float.IsFinite(p.ProposedDifficulty) || p.ProposedDifficulty < 0f || p.ProposedDifficulty > 1f)
-    return Emit(p, ctx, nowS, ctx.AcceptedDifficulty, GovernorOutcome.Rejected, FairnessReasonCodes.InvalidValue);
-// 2. Policy & session version check (rejects stale queued proposals).
-if (p.PolicyVersion != ctx.PolicyVersion || !string.Equals(p.SessionId, ctx.SessionId, StringComparison.Ordinal))
-    return Emit(p, ctx, nowS, ctx.AcceptedDifficulty, GovernorOutcome.Rejected, FairnessReasonCodes.StalePolicyVersion);
-// ... expiry, pre-qualifying confirmation ...
-if (ctx.Session == SessionType.Qualifying)
-    return Emit(p, ctx, nowS, ctx.AcceptedDifficulty, GovernorOutcome.Held, FairnessReasonCodes.LockedCompetitiveSession);
-if (ctx.Session == SessionType.Race && ctx.Mode == ChallengeMode.CompetitiveSeason && ctx.CompetitiveLockActive)
-    return Emit(p, ctx, nowS, ctx.AcceptedDifficulty, GovernorOutcome.Held, FairnessReasonCodes.LockedCompetitiveSession);
-\end{lstlisting}
-
-\paragraph{Single write path.} The applier (Listing~\ref{lst:app}) does not trust the governor's result alone. It re-reads the live policy state and re-checks the lock before calling \texttt{SetDifficulty}, which is the only adaptation write to AI drivers in the code base.
-
-\begin{lstlisting}[caption={Independent re-check in \texttt{DifficultyConfigApplier.TryApply} (shortened).},label={lst:app}]
-if (cfg.Outcome != GovernorOutcome.Approved && cfg.Outcome != GovernorOutcome.ClampedAndApproved) { ... return false; }
-if (string.IsNullOrEmpty(cfg.ApprovalId)) { statusReason = "MISSING_APPROVAL_ID"; return false; }
-ChallengeContext live = _policy.Snapshot();
-if (cfg.PolicyVersion != live.PolicyVersion || cfg.SessionId != live.SessionId) { ... return false; }
-if (live.Session == SessionType.Qualifying ||
-    (live.Session == SessionType.Race && live.Mode == ChallengeMode.CompetitiveSeason && live.CompetitiveLockActive))
-{ statusReason = FairnessReasonCodes.LockedCompetitiveSession; return false; }
-for (int i = 0; i < drivers.Count; i++) drivers[i]?.SetDifficulty(cfg.ApprovedDifficulty);
-\end{lstlisting}
-
-\paragraph{Difficulty as driver settings only.} Listing~\ref{lst:pace} shows the complete mapping from difficulty to behaviour. It returns three numbers that the driver's planner uses; it has no access to the car's physics.
-
-\begin{lstlisting}[caption={\texttt{PaceProfileMapper}: the only effect of difficulty.},label={lst:pace}]
-public static readonly PaceSettings Slowest = new PaceSettings { gripUtilization = 0.80f, brakeDecel = 19f,   throttleDemand = 0.90f };
-public static readonly PaceSettings Fastest = new PaceSettings { gripUtilization = 1.52f, brakeDecel = 27.5f, throttleDemand = 1.00f };
-public static float Effective(float sessionDifficulty, OpponentIdentity id)
-{
-    float d = sessionDifficulty + id.skillOffset;
-    return float.IsFinite(d) ? Mathf.Clamp01(d) : 0f;   // non-finite input maps to the slowest setting
-}
-\end{lstlisting}
-
-\paragraph{Speed profile braking pass.} Listing~\ref{lst:speed} implements the backward pass of Section~\ref{sec:driver}. It is a single loop over the sampled lane and runs once per lane at the start of a session.
-
-\begin{lstlisting}[caption={Backward braking pass in \texttt{SpeedProfile}.},label={lst:speed}]
-float v2 = v[next] * v[next], gripLeft = grip + aero * v2;
-float r = gripLeft > 0f ? Mathf.Min(1f, v2 * k[next] / gripLeft) : 1f;           // share of grip used by the corner
-float decel = brakeDecel * Mathf.Max(BrakeFloorShare, Mathf.Sqrt(1f - r * r));   // friction circle
-v[i] = Mathf.Min(v[i], Mathf.Sqrt(v[next] * v[next] + 2f * decel * Mathf.Max(0f, ds)));
-\end{lstlisting}
-
-\paragraph{MPC stage cost.} Listing~\ref{lst:mpc} is the inner loop of Eq.~\eqref{eq:mpc}. Player forecasts are computed once per planning call and reused for every candidate, so the search over candidates evaluates only table look-ups and arithmetic.
-
-\begin{lstlisting}[caption={Stage cost of the MPC rollout.},label={lst:mpc}]
-float paceDelta = aiQ.ExpectedLapTimeS - _playerLapS[h];
-float bandErr   = bounds.Distance(paceDelta);
-float caution   = ComputeEpistemicCaution(_playerDisagree[h], stepUncS);
-float cautionSq = caution * caution;
-totalJ += PaceWeight * bandErr * bandErr
-        + SmoothnessWeight * (1f + EpistemicConservatismGain * cautionSq) * diffDelta * diffDelta
-        + EpistemicStepCautionWeight * cautionSq * Mathf.Abs(diffDelta)
-        + UncertaintyWeight * (stepUncS * invRef);
-\end{lstlisting}

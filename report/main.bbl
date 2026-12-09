@@ -11,10 +11,6 @@ Angelopoulos, A.N., Bates, S.: A gentle introduction to conformal prediction
 {Anthropic}: Claude code. \url{https://claude.com/claude-code}, accessed 9 Dec
   2026
 
-\bibitem{barlow1972isotonic}
-Barlow, R.E., Bartholomew, D.J., Bremner, J.M., Brunk, H.D.: Statistical
-  Inference under Order Restrictions. Wiley, London (1972)
-
 \bibitem{betz2022survey}
 Betz, J., Zheng, H., Liniger, A., Rosolia, U., Karle, P., Behl, M., Krovi, V.,
   Mangharam, R.: Autonomous vehicles on the edge: A survey on autonomous
@@ -166,12 +162,6 @@ Togelius, J., De~Nardi, R., Lucas, S.M.: Towards automatic personalised content
 \bibitem{unity6docs}
 {Unity Technologies}: Unity 6 manual and scripting reference.
   \url{https://docs.unity3d.com}, accessed 9 Dec 2026
-
-\bibitem{unigraz2025ai}
-{University of Graz}: Teaching and learning with {AI}: Information for
-  students.
-  \url{https://lehren-und-lernen-mit-ki.uni-graz.at/en/for-students/}, accessed
-  9 Dec 2026
 
 \bibitem{wilson1927probable}
 Wilson, E.B.: Probable inference, the law of succession, and statistical

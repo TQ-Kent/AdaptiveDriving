@@ -1,114 +1,87 @@
 \contentsline {title}{Adapt the Challenge, Not the Rules}{1}{chapter.1}%
 \authcount {4}
-\contentsline {author}{ Phan Nguyen Thanh Quan \textcolor {red}{[TO FILL: full name, matriculation no.]} \and Hoang Duc Tai \textcolor {red}{[TO FILL: matriculation no.]} \and Dang Quoc An \textcolor {red}{[TO FILL: matriculation no.]} \and Nguyen Trung Hieu \textcolor {red}{[TO FILL: matriculation no.]} }{1}{chapter.1}%
+\contentsline {author}{ Phan Nguyen Thanh Quan - 10423098 \and Hoang Duc Tai - 10423101 \and Dang Quoc An - 10423001 \and Nguyen Trung Hieu - 10423040 }{1}{chapter.1}%
 \contentsline {section}{List of Abbreviations}{5}{section*.5}%
 \contentsline {section}{\numberline {1}Introduction}{6}{section.1}%
-\contentsline {subsection}{\numberline {1.1}Background and Context}{6}{subsection.1.1}%
-\contentsline {subsection}{\numberline {1.2}Motivation}{6}{subsection.1.2}%
-\contentsline {subsection}{\numberline {1.3}Approach in Brief}{7}{subsection.1.3}%
-\contentsline {subsection}{\numberline {1.4}Contributions}{7}{subsection.1.4}%
-\contentsline {subsection}{\numberline {1.5}Structure of this Report}{7}{subsection.1.5}%
-\contentsline {section}{\numberline {2}Related Work}{8}{section.2}%
-\contentsline {subsection}{\numberline {2.1}Dynamic Difficulty Adjustment and Player Modelling}{8}{subsection.2.1}%
-\contentsline {subsection}{\numberline {2.2}Racing Game AI and Autonomous Racing}{8}{subsection.2.2}%
-\contentsline {subsection}{\numberline {2.3}Model Predictive Control, Planning and World Models}{9}{subsection.2.3}%
-\contentsline {subsection}{\numberline {2.4}Uncertainty Estimation for Small Networks}{9}{subsection.2.4}%
-\contentsline {subsection}{\numberline {2.5}Summary of the Gap}{10}{subsection.2.5}%
-\contentsline {section}{\numberline {3}Objectives, Problem Description and Research Gaps}{10}{section.3}%
-\contentsline {subsection}{\numberline {3.1}Problem Description}{10}{subsection.3.1}%
-\contentsline {paragraph}{Challenge selection.}{11}{section*.8}%
-\contentsline {paragraph}{Tactical racing.}{11}{section*.9}%
-\contentsline {subsection}{\numberline {3.2}Fairness Invariants}{11}{subsection.3.2}%
-\contentsline {subsection}{\numberline {3.3}Objectives}{11}{subsection.3.3}%
-\contentsline {subsection}{\numberline {3.4}Research Gaps}{12}{subsection.3.4}%
-\contentsline {subsection}{\numberline {3.5}Scope and Non-Goals}{12}{subsection.3.5}%
-\contentsline {section}{\numberline {4}Teamwork and Project Management}{12}{section.4}%
-\contentsline {subsection}{\numberline {4.1}Team and Task Distribution}{12}{subsection.4.1}%
-\contentsline {subsection}{\numberline {4.2}Workflow and Tools}{13}{subsection.4.2}%
-\contentsline {paragraph}{Communication and decisions.}{13}{section*.11}%
-\contentsline {paragraph}{Version control.}{13}{section*.12}%
-\contentsline {paragraph}{Issue tracking and testing.}{13}{section*.13}%
-\contentsline {paragraph}{Software engineering practices.}{14}{section*.14}%
-\contentsline {paragraph}{Use of AI tools.}{14}{section*.15}%
-\contentsline {subsection}{\numberline {4.3}Ideation and Concept Development}{14}{subsection.4.3}%
-\contentsline {subsection}{\numberline {4.4}Phases and Timeline}{14}{subsection.4.4}%
-\contentsline {section}{\numberline {5}Proposed Approach}{15}{section.5}%
-\contentsline {subsection}{\numberline {5.1}Inputs and Outputs}{15}{subsection.5.1}%
-\contentsline {subsection}{\numberline {5.2}System Flow}{15}{subsection.5.2}%
-\contentsline {subsection}{\numberline {5.3}Shared Simulation}{16}{subsection.5.3}%
-\contentsline {paragraph}{Track.}{16}{section*.20}%
-\contentsline {paragraph}{Vehicle.}{16}{section*.21}%
-\contentsline {paragraph}{Rules.}{17}{section*.22}%
-\contentsline {subsection}{\numberline {5.4}Conventional AI Driver}{17}{subsection.5.4}%
-\contentsline {paragraph}{Racing line.}{17}{section*.25}%
-\contentsline {paragraph}{Speed profile.}{18}{section*.26}%
-\contentsline {paragraph}{Difficulty mapping.}{19}{section*.27}%
-\contentsline {paragraph}{Path following and pace control.}{19}{section*.28}%
-\contentsline {paragraph}{Safety filter and recovery.}{19}{section*.29}%
-\contentsline {subsection}{\numberline {5.5}Tactical Loop: Action-Conditioned World Model}{19}{subsection.5.5}%
-\contentsline {paragraph}{Candidates.}{20}{section*.30}%
-\contentsline {paragraph}{Responses.}{20}{section*.31}%
-\contentsline {paragraph}{Rollouts.}{20}{section*.32}%
-\contentsline {paragraph}{Utility.}{20}{section*.33}%
-\contentsline {paragraph}{Commitment.}{20}{section*.34}%
-\contentsline {paragraph}{Style estimation.}{20}{section*.35}%
-\contentsline {paragraph}{Baseline tactical drivers.}{21}{section*.36}%
-\contentsline {subsection}{\numberline {5.6}Challenge Loop: Evidence, Prediction and Constrained MPC}{22}{subsection.5.6}%
-\contentsline {paragraph}{Evidence quality.}{22}{section*.37}%
-\contentsline {paragraph}{Evidence resolution.}{22}{section*.38}%
-\contentsline {paragraph}{M01: player pace.}{22}{section*.39}%
-\contentsline {paragraph}{M02: calibrated AI pace.}{22}{section*.40}%
-\contentsline {paragraph}{M03: gap transition.}{22}{section*.41}%
-\contentsline {paragraph}{MPC objective.}{22}{section*.42}%
-\contentsline {paragraph}{Fairness governor and applier.}{23}{section*.43}%
-\contentsline {paragraph}{Qualifying review.}{23}{section*.44}%
-\contentsline {subsection}{\numberline {5.7}Offline Training and Release}{23}{subsection.5.7}%
-\contentsline {paragraph}{Data.}{23}{section*.45}%
-\contentsline {paragraph}{Splits.}{23}{section*.46}%
-\contentsline {paragraph}{Network.}{24}{section*.47}%
-\contentsline {paragraph}{Training.}{24}{section*.49}%
-\contentsline {paragraph}{Release gate.}{25}{section*.50}%
-\contentsline {section}{\numberline {6}Implementation Details}{25}{section.6}%
-\contentsline {subsection}{\numberline {6.1}Architecture}{25}{subsection.6.1}%
-\contentsline {paragraph}{Contracts.}{26}{section*.53}%
-\contentsline {paragraph}{Model runtime.}{26}{section*.54}%
-\contentsline {paragraph}{Weekend flow and saves.}{26}{section*.55}%
-\contentsline {paragraph}{Qualifying.}{27}{section*.56}%
-\contentsline {subsection}{\numberline {6.2}User Interface}{27}{subsection.6.2}%
-\contentsline {subsection}{\numberline {6.3}Technology Stack}{28}{subsection.6.3}%
-\contentsline {subsection}{\numberline {6.4}Code Highlights}{28}{subsection.6.4}%
-\contentsline {paragraph}{Fairness governor.}{28}{section*.62}%
-\contentsline {paragraph}{Single write path.}{29}{section*.63}%
-\contentsline {paragraph}{Difficulty as driver settings only.}{29}{section*.64}%
-\contentsline {paragraph}{Speed profile braking pass.}{30}{section*.65}%
-\contentsline {paragraph}{MPC stage cost.}{30}{section*.66}%
-\contentsline {section}{\numberline {7}Experimental Results and Evaluation}{30}{section.7}%
-\contentsline {subsection}{\numberline {7.1}Experimental Setup}{30}{subsection.7.1}%
-\contentsline {paragraph}{Python simulator.}{30}{section*.67}%
-\contentsline {paragraph}{Unity game.}{31}{section*.68}%
-\contentsline {paragraph}{Statistical treatment.}{31}{section*.69}%
-\contentsline {subsection}{\numberline {7.2}Validation of the Learned Models}{31}{subsection.7.2}%
-\contentsline {paragraph}{Tactical response model.}{31}{section*.70}%
-\contentsline {paragraph}{Player-pace model (M01).}{31}{section*.72}%
-\contentsline {paragraph}{Release gate.}{31}{section*.76}%
-\contentsline {subsection}{\numberline {7.3}Tactical Driver Comparison}{32}{subsection.7.3}%
-\contentsline {subsection}{\numberline {7.4}Challenge Adaptation Comparison}{33}{subsection.7.4}%
-\contentsline {subsection}{\numberline {7.5}AI Pace Calibration (M02)}{34}{subsection.7.5}%
-\contentsline {subsection}{\numberline {7.6}AI Racing in Unity}{35}{subsection.7.6}%
-\contentsline {paragraph}{Smoke races on the final build.}{36}{section*.83}%
-\contentsline {subsection}{\numberline {7.7}Effect of the Shared Physics Change}{36}{subsection.7.7}%
-\contentsline {subsection}{\numberline {7.8}Fairness and Acceptance Checks}{36}{subsection.7.8}%
-\contentsline {subsection}{\numberline {7.9}Analysis and Discussion}{36}{subsection.7.9}%
-\contentsline {subsection}{\numberline {7.10}Interpretation in the Light of Related Work}{37}{subsection.7.10}%
-\contentsline {paragraph}{Prediction-first adaptation.}{37}{section*.84}%
-\contentsline {paragraph}{Uncertainty that is actually used.}{37}{section*.85}%
-\contentsline {paragraph}{Interaction-aware racecraft at game cost.}{37}{section*.86}%
-\contentsline {paragraph}{Fair difficulty versus rubber-banding.}{38}{section*.87}%
-\contentsline {subsection}{\numberline {7.11}Limitations and Threats to Validity}{38}{subsection.7.11}%
-\contentsline {section}{\numberline {8}Conclusion and Future Work}{38}{section.8}%
-\contentsline {subsection}{\numberline {8.1}Summary}{38}{subsection.8.1}%
-\contentsline {subsection}{\numberline {8.2}Reflections on the Collaboration}{39}{subsection.8.2}%
-\contentsline {subsection}{\numberline {8.3}Future Work}{39}{subsection.8.3}%
-\contentsline {section}{\numberline {A}Reproducing the Results}{42}{section.1}%
-\contentsline {section}{\numberline {B}Model Inputs}{42}{section.2}%
-\contentsline {section}{\numberline {C}Simulated Player-Bot Families}{42}{section.3}%
+\contentsline {subsection}{\numberline {1.1}Background and Motivation}{6}{subsection.1.1}%
+\contentsline {subsection}{\numberline {1.2}Approach and Contributions}{6}{subsection.1.2}%
+\contentsline {section}{\numberline {2}Related Work}{7}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Dynamic Difficulty Adjustment and Player Modelling}{7}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Racing Game AI and Autonomous Racing}{7}{subsection.2.2}%
+\contentsline {subsection}{\numberline {2.3}Planning, World Models and Uncertainty}{8}{subsection.2.3}%
+\contentsline {subsection}{\numberline {2.4}Summary of the Gap}{8}{subsection.2.4}%
+\contentsline {section}{\numberline {3}Problem, Objectives and Research Gaps}{9}{section.3}%
+\contentsline {subsection}{\numberline {3.1}Problem Description}{9}{subsection.3.1}%
+\contentsline {paragraph}{Challenge selection.}{9}{section*.8}%
+\contentsline {paragraph}{Tactical racing.}{9}{section*.9}%
+\contentsline {subsection}{\numberline {3.2}Fairness Invariants}{9}{subsection.3.2}%
+\contentsline {subsection}{\numberline {3.3}Objectives}{9}{subsection.3.3}%
+\contentsline {subsection}{\numberline {3.4}Research Gaps}{10}{subsection.3.4}%
+\contentsline {section}{\numberline {4}Teamwork and Project Management}{10}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Task Distribution}{10}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Workflow and Tools}{10}{subsection.4.2}%
+\contentsline {paragraph}{Use of AI tools.}{11}{section*.11}%
+\contentsline {subsection}{\numberline {4.3}Ideation and Timeline}{11}{subsection.4.3}%
+\contentsline {section}{\numberline {5}Proposed Approach}{11}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Inputs, Outputs and System Flow}{11}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Shared Simulation}{12}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Conventional AI Driver}{13}{subsection.5.3}%
+\contentsline {paragraph}{Racing line and speed profile.}{13}{section*.18}%
+\contentsline {paragraph}{Difficulty mapping.}{14}{section*.19}%
+\contentsline {paragraph}{Control, safety and recovery.}{14}{section*.20}%
+\contentsline {subsection}{\numberline {5.4}Tactical Loop: Action-Conditioned World Model}{15}{subsection.5.4}%
+\contentsline {paragraph}{Candidates and responses.}{15}{section*.21}%
+\contentsline {paragraph}{Rollouts and utility.}{15}{section*.22}%
+\contentsline {paragraph}{Style estimation.}{16}{section*.23}%
+\contentsline {paragraph}{Baseline tactical drivers.}{16}{section*.24}%
+\contentsline {subsection}{\numberline {5.5}Challenge Loop: Evidence, Prediction and Constrained MPC}{17}{subsection.5.5}%
+\contentsline {paragraph}{Evidence.}{17}{section*.25}%
+\contentsline {paragraph}{Prediction models.}{17}{section*.26}%
+\contentsline {paragraph}{MPC objective.}{17}{section*.27}%
+\contentsline {paragraph}{Example.}{17}{section*.28}%
+\contentsline {paragraph}{Governor and applier.}{18}{section*.29}%
+\contentsline {paragraph}{Qualifying review.}{18}{section*.30}%
+\contentsline {subsection}{\numberline {5.6}Offline Training and Release}{18}{subsection.5.6}%
+\contentsline {paragraph}{Data and splits.}{18}{section*.31}%
+\contentsline {paragraph}{Network.}{18}{section*.32}%
+\contentsline {paragraph}{Training and release.}{19}{section*.34}%
+\contentsline {section}{\numberline {6}Implementation}{19}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Architecture}{19}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Enforcing the Invariants in Code}{20}{subsection.6.2}%
+\contentsline {paragraph}{One write path.}{21}{section*.37}%
+\contentsline {paragraph}{Fixed check order in the governor.}{21}{section*.38}%
+\contentsline {paragraph}{Difficulty without physics access.}{21}{section*.39}%
+\contentsline {paragraph}{Cheap planning.}{21}{section*.40}%
+\contentsline {subsection}{\numberline {6.3}User Interface}{21}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Technology Stack}{22}{subsection.6.4}%
+\contentsline {section}{\numberline {7}Experimental Results and Evaluation}{22}{section.7}%
+\contentsline {subsection}{\numberline {7.1}Experimental Setup}{22}{subsection.7.1}%
+\contentsline {paragraph}{Python simulator.}{22}{section*.47}%
+\contentsline {paragraph}{Unity game.}{23}{section*.48}%
+\contentsline {paragraph}{Statistics.}{23}{section*.49}%
+\contentsline {subsection}{\numberline {7.2}Validation of the Learned Models}{24}{subsection.7.2}%
+\contentsline {paragraph}{Response model.}{24}{section*.50}%
+\contentsline {paragraph}{Player-pace model.}{24}{section*.52}%
+\contentsline {paragraph}{Release gate.}{24}{section*.56}%
+\contentsline {subsection}{\numberline {7.3}Tactical Driver Comparison}{25}{subsection.7.3}%
+\contentsline {subsection}{\numberline {7.4}Challenge Adaptation Comparison}{25}{subsection.7.4}%
+\contentsline {subsection}{\numberline {7.5}AI Pace Calibration}{26}{subsection.7.5}%
+\contentsline {subsection}{\numberline {7.6}AI Racing in Unity}{27}{subsection.7.6}%
+\contentsline {subsection}{\numberline {7.7}Effect of the Shared Physics Change}{28}{subsection.7.7}%
+\contentsline {subsection}{\numberline {7.8}Fairness and Acceptance Checks}{28}{subsection.7.8}%
+\contentsline {subsection}{\numberline {7.9}Discussion}{28}{subsection.7.9}%
+\contentsline {paragraph}{Objectives.}{28}{section*.63}%
+\contentsline {paragraph}{Trade-offs.}{29}{section*.64}%
+\contentsline {subsection}{\numberline {7.10}Interpretation in the Light of Related Work}{29}{subsection.7.10}%
+\contentsline {paragraph}{Prediction-first adaptation.}{29}{section*.65}%
+\contentsline {paragraph}{Uncertainty that is used.}{29}{section*.66}%
+\contentsline {paragraph}{Interaction-aware racecraft at game cost.}{29}{section*.67}%
+\contentsline {paragraph}{Fair difficulty versus rubber-banding.}{29}{section*.68}%
+\contentsline {subsection}{\numberline {7.11}Limitations}{30}{subsection.7.11}%
+\contentsline {section}{\numberline {8}Conclusion and Future Work}{30}{section.8}%
+\contentsline {subsection}{\numberline {8.1}Summary}{30}{subsection.8.1}%
+\contentsline {subsection}{\numberline {8.2}Reflections on the Collaboration}{30}{subsection.8.2}%
+\contentsline {subsection}{\numberline {8.3}Future Work}{31}{subsection.8.3}%
+\contentsline {section}{\numberline {A}Reproducing the Results}{33}{section.1}%
+\contentsline {section}{\numberline {B}Model Inputs}{34}{section.2}%
+\contentsline {section}{\numberline {C}Simulated Player-Bot Families}{34}{section.3}%

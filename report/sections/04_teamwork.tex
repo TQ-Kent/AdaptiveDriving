@@ -1,63 +1,54 @@
 \section{Teamwork and Project Management}\label{sec:team}
 
-\subsection{Team and Task Distribution}
+\subsection{Task Distribution}
 
-The team has three members. Table~\ref{tab:roles} summarises the main responsibilities. The responsibilities were reconstructed from the version-control history (author of each commit and the files it changed), so they describe who \emph{committed} each part. Design discussions, reviews and testing were shared and are not visible in the history. \TBD{each member confirms or corrects their row, and adds work not visible in git, e.g.\ testing, slides, meetings}
+The team has four members, each responsible for one main area (Table~\ref{tab:roles}). Design discussions, reviews, testing and integration were shared.
 
-\begin{table}[tbp]
-\caption{Main responsibilities of each team member, reconstructed from the repository history (17 November -- 9 December 2026).}\label{tab:roles}
+\begin{table}[H]
+\caption{Main responsibilities of the team members.}\label{tab:roles}
 \centering\scriptsize
-\begin{tabularx}{\textwidth}{@{}l X r@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{24mm} >{\raggedright\arraybackslash}p{20mm} X@{}}
 \toprule
-Member & Main contributions & Commits \\
+Member & Area & Main contributions \\
 \midrule
-Kent & Repository and Unity project set-up; base game (track generation, F1 car physics, race rules, timing); conventional AI driving stack (racing line, speed profile, path follower, pace controller, safety filter, recovery, track learning); lookahead and lattice tactical planners and the path-conflict safety check; race weekend flow, saves and UI restyle; post-processing, audio and car visuals; Hanoi-style and oval circuits with their pace sweeps; batch race tooling; integration of all branches; written reports. & 30 \\
-\TBD{name of ``TaiHoag''} & Architecture revision v1.2 (two predictive loops, action-conditioned tactical world model) and the driver roster; neural models and the offline training pipeline (player-pace ensemble M01, tactical response ensemble, M02 calibration, release gate); DRS and slipstream retuning and the collision hull; tactical duel collector and retrained response models; world-model racing improvements (pull request \#1); final code clean-up. & 8 \\
-Dang Quoc An & Initial F1 Unity project and the first circuit construction. \TBD{further contributions, e.g.\ testing, presentation} & 3 \\
+Phan Nguyen Thanh Quan & AI driving & Conventional AI driver (racing line, speed profile, path following, pace control, safety filter, recovery); tactical drivers (scripted, lookahead, lattice planner) and the path-conflict check; race logging and batch race experiments. \\
+Dang Quoc An & Map design and UI & Circuit design and track generation (Monza-style, Hanoi-style and oval circuits); menus, weekend hub, head-up display and minimap; visual style. \\
+Nguyen Trung Hieu & Core gameplay loop & Shared car physics and controls; sporting rules, timing and standings; race weekend flow (practice, qualifying, race) and saves. \\
+Hoang Duc Tai & Adaptive AI & Challenge loop (evidence resolution, player-pace model, AI-pace calibration, MPC planner, fairness governor and applier); tactical world model and response ensemble; offline training and release pipeline. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \subsection{Workflow and Tools}
 
-\paragraph{Communication and decisions.} \TBD{communication channels (e.g.\ chat group, weekly calls) and meeting rhythm}. Design decisions were recorded in writing in three documents in the repository's \texttt{docs} folder: the architecture specification, the implementation sequence and a unified component catalogue. Changes to a fairness invariant required a written trade-off and agreement before implementation, which kept the core principle stable while the implementation changed quickly.
+Design decisions were recorded in three documents in the repository: an architecture specification, an implementation sequence and a component catalogue. A change to a fairness invariant required a written trade-off and team agreement.
 
-\paragraph{Version control.} The project uses Git with a GitHub repository. Work was split into feature branches: \texttt{base\_game} for the playable baseline, \texttt{ai\_driving} for the driving stack and racecraft, \texttt{world\_model} for the learned tactical models, and \texttt{polishing} for the weekend flow, user interface and new circuits. Branches were merged into \texttt{main} once their exit gate passed (Table~\ref{tab:phases}). Large binary files (screenshots, ONNX models) are stored with Git Large File Storage. One contribution was merged through a reviewed pull request (\#1); conflicts in the AI driver were resolved by keeping both the new per-driver racing line and the existing lattice planner, then re-running all checks.
+The code is kept in a Git repository on GitHub. Work was split into four feature branches (base game, AI driving, world model and polishing) that were merged into the main branch once their exit gate passed (Table~\ref{tab:phases}). Large binary files are stored with Git Large File Storage. One contribution was merged through a reviewed pull request.
 
-\paragraph{Issue tracking and testing.} Problems found in play-tests were kept in a shared list in the repository (for example: ``the track should be more open, with more room to move'', ``look up the F1 rules and make a simplified version''). Every race writes an event log and a telemetry file with each car's speed, steering, throttle and brake four times per second. About 40 logged races were analysed during development, and each fix in Section~\ref{sec:results} is traced to a cause found in these logs. A shell script starts Unity, runs a 22-car race, waits for the result and stops, which allowed controlled batch experiments without manual input.
+Problems found in play-tests were collected in a shared list in the repository, for example ``the track should be wider, with more room to move'' and ``look up the F1 rules and make a simplified version''. Each item was either fixed in the next phase or moved to future work. Every race writes an event log and a telemetry file with each car's speed and controls four times per second. About 40 logged races were analysed, and each fix in Section~\ref{sec:results} is traced to a cause found in these logs. A shell script runs a full 22-car race without manual input, which enabled batch experiments. Automated self-checks in the Unity editor cover physics, rules, tactics, weekend policy and model parity, and every model release must pass twelve automated gates (Section~\ref{sec:offline}).
 
-\paragraph{Software engineering practices.} The code follows an explicit set of responsibility boundaries (component IDs G01--G21, D01--D08, A01--A11, M01--M05, T01--T08 from the specification). Self-checks run inside the Unity editor (\texttt{Tools > Run Seam Self-Check}) and cover physics, rules, tactics, weekend policy and model parity; the tactical planner has a harness of 16--17 duel cases. Python tests cover the training and evaluation pipeline. Every model release must pass twelve automated gates (Section~\ref{sec:release}).
+\paragraph{Use of AI tools.} The coding assistant Claude Code~\cite{anthropic2026claudecode} was used to implement and refactor code under the team's specification, to run and analyse test races, and to draft parts of this report from the team's notes and results. The team reviewed all design decisions and the final content.
 
-\paragraph{Use of AI tools.} In line with the university guidelines on text-generating AI~\cite{unigraz2025ai}, the team discloses that the coding assistant Claude Code~\cite{anthropic2026claudecode} was used throughout the project: to implement and refactor code under the team's specification, to run and analyse test races, and to draft parts of this report from the team's notes, logs and results. All design decisions, the fairness invariants and the final content were reviewed by the team. \TBD{the team confirms this statement and adds any other AI tools used}
+\subsection{Ideation and Timeline}\label{sec:ideation}
 
-\subsection{Ideation and Concept Development}\label{sec:ideation}
+Three adaptation concepts were compared. Rubber-banding was rejected because it breaks the shared rules. End-to-end RL drivers with a difficulty input were rejected because of training cost, weak controllability and poor auditability. Conventional drivers with a predictive difficulty planner were chosen because they are interpretable and can be validated offline. The first specification fixed the weekend structure, the competitive lock and the governor--applier authority. During implementation it became clear that a fair, locked difficulty makes races less dramatic unless the AI races more cleverly on its own. A revision therefore added the second loop, the tactical world model, which may learn a rival's habits during a race but never touches difficulty.
 
-The initial idea was an F1 racing game whose opponents adapt to the player. Early brainstorming compared three ways of adapting:
-\begin{enumerate}
-\item \emph{Rubber-banding} (speed boost for trailing cars). Rejected because it breaks the shared rules and can take away an earned lead.
-\item \emph{End-to-end RL drivers with a difficulty knob.} Rejected because training cost and controllability were out of reach for the time frame, and an RL policy would make a difficulty change hard to audit.
-\item \emph{Conventional drivers with a predictive difficulty planner.} Chosen. Drivers are interpretable, difficulty maps to a few driver settings, and prediction can be validated offline.
-\end{enumerate}
-The first specification (v1.1) fixed the race weekend structure, the competitive lock and the governor--applier authority. During implementation it became clear that a fair, locked difficulty makes races less dramatic unless the AI races more cleverly on its own. This led to revision v1.2, which added the second predictive loop: the action-conditioned tactical world model. A play-test note from this phase reads ``stop adapting to the user's racing style; the AI now makes decisions by itself'', which captured the separation between the two loops: the tactical loop may learn a rival's habits during a race, but it never touches difficulty.
+The project ran from 17 November to 9 December 2026 in seven phases, each with an exit gate (Table~\ref{tab:phases}).
 
-\subsection{Phases and Timeline}
-
-The implementation followed the phase order of the sequence document, in which each phase has an exit gate (Table~\ref{tab:phases}). The project ran for about three and a half weeks, from the first commit on 17 November to the final clean-up on 9 December 2026.
-
-\begin{table}[tbp]
-\caption{Development phases, their exit gates and the dates on which the corresponding work was merged.}\label{tab:phases}
+\begin{table}[!t]
+\caption{Development phases, exit gates and merge dates.}\label{tab:phases}
 \centering\scriptsize
 \begin{tabularx}{\textwidth}{@{}l X X l@{}}
 \toprule
 Phase & Build & Exit gate & Merged \\
 \midrule
-0 Baseline & Track, shared physics, timing, waypoint driving, recovery & Cars complete valid laps without any model & 23--25 Nov \\
-1 Test infrastructure & Duel scenarios, logging, rule adaptation, practice skips, locks & A full weekend works with models disabled & 25--26 Nov \\
-2 Tactical world model & HoldLine, DefendInside, BackOut with rollouts and fallback & Forecasts differ between candidates; invalid moves rejected & 26--28 Nov \\
-3 Style and attacks & Style estimator; attack and switchback manoeuvres with abort & Different style histories give different decisions & 28--30 Nov \\
-4 Learned response & Response ensemble, held-out families, parity & Beats the template without safety regressions & 30 Nov \\
-5 Select and calibrate & Lock driver version, M02 pace sweeps, M01 vs.\ baseline & Calibration matches the shipped driver & 30 Nov \\
-6 Expand and evaluate & 22-car field, three circuits, weekend, comparisons & Tactical and adaptation results reported separately & 30 Nov -- 9 Dec \\
+0 Baseline & Track, physics, timing, driving, recovery & Valid laps without any model & 23--25 Nov \\
+1 Test infrastructure & Duel scenarios, logging, rules, practice skips, lock & Full weekend with models disabled & 25--26 Nov \\
+2 Tactical world model & Hold, defend and back-out manoeuvres with rollouts & Forecasts differ; invalid moves rejected & 26--28 Nov \\
+3 Style and attacks & Style estimator, attacks and switchbacks with abort & Different rival styles give different decisions & 28--30 Nov \\
+4 Learned response & Response ensemble, held-out families, parity & Beats the template without safety loss & 30 Nov \\
+5 Calibration & Pace sweeps, player-pace model vs.\ baseline & Calibration matches the shipped driver & 30 Nov \\
+6 Expansion & 22 cars, three circuits, weekend, comparisons & Results reported & 30 Nov -- 9 Dec \\
 \bottomrule
 \end{tabularx}
 \end{table}

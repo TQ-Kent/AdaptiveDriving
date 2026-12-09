@@ -4,17 +4,14 @@
 \providecommand\HyField@AuxAddToCoFields[2]{}
 \@writefile{toc}{\contentsline {title}{Adapt the Challenge, Not the Rules}{1}{chapter.1}\protected@file@percent }
 \@writefile{toc}{\authcount {4}}
-\@writefile{toc}{\contentsline {author}{ Phan Nguyen Thanh Quan \textcolor {red}{[TO FILL: full name, matriculation no.]} \and Hoang Duc Tai \textcolor {red}{[TO FILL: matriculation no.]} \and Dang Quoc An \textcolor {red}{[TO FILL: matriculation no.]} \and Nguyen Trung Hieu \textcolor {red}{[TO FILL: matriculation no.]} }{1}{chapter.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {author}{ Phan Nguyen Thanh Quan - 10423098 \and Hoang Duc Tai - 10423101 \and Dang Quoc An - 10423001 \and Nguyen Trung Hieu - 10423040 }{1}{chapter.1}\protected@file@percent }
 \@writefile{toc}{\contentsline {section}{List of Abbreviations}{5}{section*.5}\protected@file@percent }
 \citation{csikszentmihalyi1990flow}
 \citation{hunicke2005dda,zohaib2018dda}
 \@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{6}{section.1}\protected@file@percent }
 \newlabel{sec:intro}{{1}{6}{Introduction}{section.1}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {1.1}Background and Context}{6}{subsection.1.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {1.2}Motivation}{6}{subsection.1.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {1.3}Approach in Brief}{7}{subsection.1.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {1.4}Contributions}{7}{subsection.1.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {1.5}Structure of this Report}{7}{subsection.1.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.1}Background and Motivation}{6}{subsection.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.2}Approach and Contributions}{6}{subsection.1.2}\protected@file@percent }
 \citation{hunicke2005dda}
 \citation{zohaib2018dda}
 \citation{spronck2006dynamic}
@@ -23,15 +20,15 @@
 \citation{yannakakis2018aigames}
 \citation{loiacono2010championship}
 \citation{cardamone2009imitation}
-\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{8}{section.2}\protected@file@percent }
-\newlabel{sec:related}{{2}{8}{Related Work}{section.2}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Dynamic Difficulty Adjustment and Player Modelling}{8}{subsection.2.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Racing Game AI and Autonomous Racing}{8}{subsection.2.2}\protected@file@percent }
 \citation{wurman2022gt}
 \citation{betz2022survey}
 \citation{heilmeier2020mincurv}
 \citation{liniger2015rc}
 \citation{coulter1992purepursuit}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{7}{section.2}\protected@file@percent }
+\newlabel{sec:related}{{2}{7}{Related Work}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Dynamic Difficulty Adjustment and Player Modelling}{7}{subsection.2.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Racing Game AI and Autonomous Racing}{7}{subsection.2.2}\protected@file@percent }
 \citation{camacho2007mpc}
 \citation{schwarting2018planning}
 \citation{ha2018worldmodels}
@@ -39,8 +36,6 @@
 \citation{nix1994meanvar}
 \citation{guo2017calibration}
 \citation{angelopoulos2021conformal}
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Model Predictive Control, Planning and World Models}{9}{subsection.2.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Uncertainty Estimation for Small Networks}{9}{subsection.2.4}\protected@file@percent }
 \citation{gorishniy2022embeddings}
 \citation{shazeer2020glu}
 \citation{zhang2019rmsnorm}
@@ -50,275 +45,239 @@
 \citation{missura2009player}
 \citation{togelius2007personalised}
 \citation{wurman2022gt}
-\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Qualitative comparison of adaptation approaches (own summary of the cited works). \text  {$\mathsurround \z@ \mathchar "458$}{} = property present, -- = absent, ($\cdot $) = partly.}}{10}{table.caption.7}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Qualitative comparison of adaptation approaches (own summary of the cited works). \text  {$\mathsurround \z@ \mathchar "458$}{} = present, -- = absent, ($\cdot $) = partly.}}{8}{table.caption.7}\protected@file@percent }
 \providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
-\newlabel{tab:related}{{1}{10}{Qualitative comparison of adaptation approaches (own summary of the cited works). \checkmark {} = property present, -- = absent, ($\cdot $) = partly}{table.caption.7}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Summary of the Gap}{10}{subsection.2.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {3}Objectives, Problem Description and Research Gaps}{10}{section.3}\protected@file@percent }
-\newlabel{sec:objectives}{{3}{10}{Objectives, Problem Description and Research Gaps}{section.3}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Problem Description}{10}{subsection.3.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Challenge selection.}{11}{section*.8}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Tactical racing.}{11}{section*.9}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Fairness Invariants}{11}{subsection.3.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Objectives}{11}{subsection.3.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Research Gaps}{12}{subsection.3.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.5}Scope and Non-Goals}{12}{subsection.3.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {4}Teamwork and Project Management}{12}{section.4}\protected@file@percent }
-\newlabel{sec:team}{{4}{12}{Teamwork and Project Management}{section.4}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Team and Task Distribution}{12}{subsection.4.1}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Main responsibilities of each team member, reconstructed from the repository history (17 November -- 9 December 2026).}}{13}{table.caption.10}\protected@file@percent }
-\newlabel{tab:roles}{{2}{13}{Main responsibilities of each team member, reconstructed from the repository history (17 November -- 9 December 2026)}{table.caption.10}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Workflow and Tools}{13}{subsection.4.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Communication and decisions.}{13}{section*.11}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Version control.}{13}{section*.12}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Issue tracking and testing.}{13}{section*.13}\protected@file@percent }
-\citation{unigraz2025ai}
+\newlabel{tab:related}{{1}{8}{Qualitative comparison of adaptation approaches (own summary of the cited works). \checkmark {} = present, -- = absent, ($\cdot $) = partly}{table.caption.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Planning, World Models and Uncertainty}{8}{subsection.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Summary of the Gap}{8}{subsection.2.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Problem, Objectives and Research Gaps}{9}{section.3}\protected@file@percent }
+\newlabel{sec:objectives}{{3}{9}{Problem, Objectives and Research Gaps}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Problem Description}{9}{subsection.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Challenge selection.}{9}{section*.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Tactical racing.}{9}{section*.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Fairness Invariants}{9}{subsection.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Objectives}{9}{subsection.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Research Gaps}{10}{subsection.3.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Teamwork and Project Management}{10}{section.4}\protected@file@percent }
+\newlabel{sec:team}{{4}{10}{Teamwork and Project Management}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Task Distribution}{10}{subsection.4.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Main responsibilities of the team members.}}{10}{table.caption.10}\protected@file@percent }
+\newlabel{tab:roles}{{2}{10}{Main responsibilities of the team members}{table.caption.10}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Workflow and Tools}{10}{subsection.4.2}\protected@file@percent }
 \citation{anthropic2026claudecode}
-\@writefile{toc}{\contentsline {paragraph}{Software engineering practices.}{14}{section*.14}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Use of AI tools.}{14}{section*.15}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Ideation and Concept Development}{14}{subsection.4.3}\protected@file@percent }
-\newlabel{sec:ideation}{{4.3}{14}{Ideation and Concept Development}{subsection.4.3}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Phases and Timeline}{14}{subsection.4.4}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Development phases, their exit gates and the dates on which the corresponding work was merged.}}{15}{table.caption.16}\protected@file@percent }
-\newlabel{tab:phases}{{3}{15}{Development phases, their exit gates and the dates on which the corresponding work was merged}{table.caption.16}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {5}Proposed Approach}{15}{section.5}\protected@file@percent }
-\newlabel{sec:approach}{{5}{15}{Proposed Approach}{section.5}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Inputs and Outputs}{15}{subsection.5.1}\protected@file@percent }
-\newlabel{sec:io}{{5.1}{15}{Inputs and Outputs}{subsection.5.1}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}System Flow}{15}{subsection.5.2}\protected@file@percent }
-\newlabel{sec:flow}{{5.2}{15}{System Flow}{subsection.5.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Use of AI tools.}{11}{section*.11}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Ideation and Timeline}{11}{subsection.4.3}\protected@file@percent }
+\newlabel{sec:ideation}{{4.3}{11}{Ideation and Timeline}{subsection.4.3}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Proposed Approach}{11}{section.5}\protected@file@percent }
+\newlabel{sec:approach}{{5}{11}{Proposed Approach}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Inputs, Outputs and System Flow}{11}{subsection.5.1}\protected@file@percent }
+\newlabel{sec:io}{{5.1}{11}{Inputs, Outputs and System Flow}{subsection.5.1}{}}
 \citation{catmull1974splines}
-\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Inputs and outputs of the two AI subsystems.}}{16}{table.caption.17}\protected@file@percent }
-\newlabel{tab:io}{{4}{16}{Inputs and outputs of the two AI subsystems}{table.caption.17}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Shared Simulation}{16}{subsection.5.3}\protected@file@percent }
-\newlabel{sec:shared}{{5.3}{16}{Shared Simulation}{subsection.5.3}{}}
-\@writefile{toc}{\contentsline {paragraph}{Track.}{16}{section*.20}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Vehicle.}{16}{section*.21}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Development phases, exit gates and merge dates.}}{12}{table.caption.12}\protected@file@percent }
+\newlabel{tab:phases}{{3}{12}{Development phases, exit gates and merge dates}{table.caption.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Inputs and outputs of the AI subsystems.}}{12}{table.caption.13}\protected@file@percent }
+\newlabel{tab:io}{{4}{12}{Inputs and outputs of the AI subsystems}{table.caption.13}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Shared Simulation}{12}{subsection.5.2}\protected@file@percent }
+\newlabel{sec:shared}{{5.2}{12}{Shared Simulation}{subsection.5.2}{}}
 \citation{millington2019aigames}
 \citation{heilmeier2020mincurv}
-\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces System overview. Solid arrows run during play, dashed arrows run offline. The red path, through the fairness governor, is the only path that changes difficulty (own representation).}}{17}{figure.caption.18}\protected@file@percent }
-\newlabel{fig:overview}{{1}{17}{System overview. Solid arrows run during play, dashed arrows run offline. The red path, through the fairness governor, is the only path that changes difficulty (own representation)}{figure.caption.18}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Weekend state machine. Practice may be skipped individually or all at once, but a skip never skips qualifying or the race. The lock is set when the pre-qualifying review is confirmed.}}{17}{figure.caption.19}\protected@file@percent }
-\newlabel{fig:weekend}{{2}{17}{Weekend state machine. Practice may be skipped individually or all at once, but a skip never skips qualifying or the race. The lock is set when the pre-qualifying review is confirmed}{figure.caption.19}{}}
-\@writefile{toc}{\contentsline {paragraph}{Rules.}{17}{section*.22}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Conventional AI Driver}{17}{subsection.5.4}\protected@file@percent }
-\newlabel{sec:driver}{{5.4}{17}{Conventional AI Driver}{subsection.5.4}{}}
-\@writefile{toc}{\contentsline {paragraph}{Racing line.}{17}{section*.25}\protected@file@percent }
 \citation{pacejka2012tyre}
-\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Simplified sporting rules, applied identically to human and AI cars. Values are game choices for short races, not regulation text.}}{18}{table.caption.23}\protected@file@percent }
-\newlabel{tab:rules}{{5}{18}{Simplified sporting rules, applied identically to human and AI cars. Values are game choices for short races, not regulation text}{table.caption.23}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Per-tick driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking.}}{18}{figure.caption.24}\protected@file@percent }
-\newlabel{fig:pipeline}{{3}{18}{Per-tick driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking}{figure.caption.24}{}}
-\@writefile{toc}{\contentsline {paragraph}{Speed profile.}{18}{section*.26}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces System overview. Solid arrows run during play, dashed arrows offline. The red path through the fairness governor is the only path that changes difficulty.}}{13}{figure.caption.14}\protected@file@percent }
+\newlabel{fig:overview}{{1}{13}{System overview. Solid arrows run during play, dashed arrows offline. The red path through the fairness governor is the only path that changes difficulty}{figure.caption.14}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Weekend state machine. Practice may be skipped, but qualifying and the race cannot. The lock is set when the pre-qualifying review is confirmed.}}{13}{figure.caption.15}\protected@file@percent }
+\newlabel{fig:weekend}{{2}{13}{Weekend state machine. Practice may be skipped, but qualifying and the race cannot. The lock is set when the pre-qualifying review is confirmed}{figure.caption.15}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Conventional AI Driver}{13}{subsection.5.3}\protected@file@percent }
+\newlabel{sec:driver}{{5.3}{13}{Conventional AI Driver}{subsection.5.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Racing line and speed profile.}{13}{section*.18}\protected@file@percent }
 \citation{coulter1992purepursuit}
-\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces One physics tick of an AI driver.}}{19}{algorithm.1}\protected@file@percent }
-\newlabel{alg:tick}{{1}{19}{One physics tick of an AI driver}{algorithm.1}{}}
-\@writefile{toc}{\contentsline {paragraph}{Difficulty mapping.}{19}{section*.27}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Path following and pace control.}{19}{section*.28}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Safety filter and recovery.}{19}{section*.29}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.5}Tactical Loop: Action-Conditioned World Model}{19}{subsection.5.5}\protected@file@percent }
-\newlabel{sec:tactics}{{5.5}{19}{Tactical Loop: Action-Conditioned World Model}{subsection.5.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Simplified sporting rules, applied identically to human and AI cars.}}{14}{table.caption.16}\protected@file@percent }
+\newlabel{tab:rules}{{5}{14}{Simplified sporting rules, applied identically to human and AI cars}{table.caption.16}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking.}}{14}{figure.caption.17}\protected@file@percent }
+\newlabel{fig:pipeline}{{3}{14}{Driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking}{figure.caption.17}{}}
+\@writefile{toc}{\contentsline {paragraph}{Difficulty mapping.}{14}{section*.19}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Control, safety and recovery.}{14}{section*.20}\protected@file@percent }
 \citation{murphy2012ml}
-\@writefile{toc}{\contentsline {paragraph}{Candidates.}{20}{section*.30}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Responses.}{20}{section*.31}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Rollouts.}{20}{section*.32}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Utility.}{20}{section*.33}\protected@file@percent }
-\newlabel{eq:utility}{{5}{20}{Utility}{equation.5}{}}
-\@writefile{toc}{\contentsline {paragraph}{Commitment.}{20}{section*.34}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Style estimation.}{20}{section*.35}\protected@file@percent }
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces One physics tick of an AI driver.}}{15}{algorithm.1}\protected@file@percent }
+\newlabel{alg:tick}{{1}{15}{One physics tick of an AI driver}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Tactical Loop: Action-Conditioned World Model}{15}{subsection.5.4}\protected@file@percent }
+\newlabel{sec:tactics}{{5.4}{15}{Tactical Loop: Action-Conditioned World Model}{subsection.5.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Candidates and responses.}{15}{section*.21}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Rollouts and utility.}{15}{section*.22}\protected@file@percent }
+\newlabel{eq:utility}{{5}{15}{Rollouts and utility}{equation.5}{}}
 \citation{betz2022survey}
-\@writefile{loa}{\contentsline {algorithm}{\numberline {2}{\ignorespaces Tactical decision of the world-model driver (every 0.1\,s).}}{21}{algorithm.2}\protected@file@percent }
-\newlabel{alg:tactics}{{2}{21}{Tactical decision of the world-model driver (every 0.1\,s)}{algorithm.2}{}}
-\@writefile{toc}{\contentsline {paragraph}{Baseline tactical drivers.}{21}{section*.36}\protected@file@percent }
+\@writefile{loa}{\contentsline {algorithm}{\numberline {2}{\ignorespaces Tactical decision of the world-model driver (every 0.1\,s).}}{16}{algorithm.2}\protected@file@percent }
+\newlabel{alg:tactics}{{2}{16}{Tactical decision of the world-model driver (every 0.1\,s)}{algorithm.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Style estimation.}{16}{section*.23}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Baseline tactical drivers.}{16}{section*.24}\protected@file@percent }
 \citation{lakshminarayanan2017ensembles}
 \citation{camacho2007mpc}
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.6}Challenge Loop: Evidence, Prediction and Constrained MPC}{22}{subsection.5.6}\protected@file@percent }
-\newlabel{sec:challenge}{{5.6}{22}{Challenge Loop: Evidence, Prediction and Constrained MPC}{subsection.5.6}{}}
-\@writefile{toc}{\contentsline {paragraph}{Evidence quality.}{22}{section*.37}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Evidence resolution.}{22}{section*.38}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{M01: player pace.}{22}{section*.39}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{M02: calibrated AI pace.}{22}{section*.40}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{M03: gap transition.}{22}{section*.41}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{MPC objective.}{22}{section*.42}\protected@file@percent }
-\newlabel{eq:mpc}{{8}{22}{MPC objective}{equation.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.5}Challenge Loop: Evidence, Prediction and Constrained MPC}{17}{subsection.5.5}\protected@file@percent }
+\newlabel{sec:challenge}{{5.5}{17}{Challenge Loop: Evidence, Prediction and Constrained MPC}{subsection.5.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{Evidence.}{17}{section*.25}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Prediction models.}{17}{section*.26}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{MPC objective.}{17}{section*.27}\protected@file@percent }
+\newlabel{eq:mpc}{{7}{17}{MPC objective}{equation.7}{}}
+\@writefile{toc}{\contentsline {paragraph}{Example.}{17}{section*.28}\protected@file@percent }
 \citation{gorishniy2022embeddings}
 \citation{shazeer2020glu}
 \citation{zhang2019rmsnorm}
-\@writefile{toc}{\contentsline {paragraph}{Fairness governor and applier.}{23}{section*.43}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Qualifying review.}{23}{section*.44}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.7}Offline Training and Release}{23}{subsection.5.7}\protected@file@percent }
-\newlabel{sec:offline}{{5.7}{23}{Offline Training and Release}{subsection.5.7}{}}
-\@writefile{toc}{\contentsline {paragraph}{Data.}{23}{section*.45}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Splits.}{23}{section*.46}\protected@file@percent }
+\@writefile{loa}{\contentsline {algorithm}{\numberline {3}{\ignorespaces Fairness governor.}}{18}{algorithm.3}\protected@file@percent }
+\newlabel{alg:governor}{{3}{18}{Fairness governor}{algorithm.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Governor and applier.}{18}{section*.29}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Qualifying review.}{18}{section*.30}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.6}Offline Training and Release}{18}{subsection.5.6}\protected@file@percent }
+\newlabel{sec:offline}{{5.6}{18}{Offline Training and Release}{subsection.5.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{Data and splits.}{18}{section*.31}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Network.}{18}{section*.32}\protected@file@percent }
 \citation{loshchilov2019adamw}
 \citation{loshchilov2017sgdr}
 \citation{nix1994meanvar}
 \citation{angelopoulos2021conformal}
 \citation{guo2017calibration}
-\@writefile{loa}{\contentsline {algorithm}{\numberline {3}{\ignorespaces Fairness governor (\texttt  {FairnessGovernor.Evaluate}).}}{24}{algorithm.3}\protected@file@percent }
-\newlabel{alg:governor}{{3}{24}{Fairness governor (\texttt {FairnessGovernor.Evaluate})}{algorithm.3}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Tabular residual SwiGLU network shared by the player-pace model (M01) and the tactical response model. Five independently trained members form each ensemble.}}{24}{figure.caption.48}\protected@file@percent }
-\newlabel{fig:net}{{4}{24}{Tabular residual SwiGLU network shared by the player-pace model (M01) and the tactical response model. Five independently trained members form each ensemble}{figure.caption.48}{}}
-\@writefile{toc}{\contentsline {paragraph}{Network.}{24}{section*.47}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Training.}{24}{section*.49}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Runtime code organisation (line counts at the final commit).}}{25}{table.caption.51}\protected@file@percent }
-\newlabel{tab:modules}{{6}{25}{Runtime code organisation (line counts at the final commit)}{table.caption.51}{}}
-\newlabel{sec:release}{{5.7}{25}{Release gate}{section*.50}{}}
-\@writefile{toc}{\contentsline {paragraph}{Release gate.}{25}{section*.50}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {6}Implementation Details}{25}{section.6}\protected@file@percent }
-\newlabel{sec:impl}{{6}{25}{Implementation Details}{section.6}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}Architecture}{25}{subsection.6.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Tabular residual network shared by the player-pace model and the response model. Each ensemble has five members.}}{19}{figure.caption.33}\protected@file@percent }
+\newlabel{fig:net}{{4}{19}{Tabular residual network shared by the player-pace model and the response model. Each ensemble has five members}{figure.caption.33}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Runtime code organisation.}}{19}{table.caption.35}\protected@file@percent }
+\newlabel{tab:modules}{{6}{19}{Runtime code organisation}{table.caption.35}{}}
+\@writefile{toc}{\contentsline {paragraph}{Training and release.}{19}{section*.34}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}Implementation}{19}{section.6}\protected@file@percent }
+\newlabel{sec:impl}{{6}{19}{Implementation}{section.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}Architecture}{19}{subsection.6.1}\protected@file@percent }
 \citation{onnx}
-\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Simplified class diagram of the runtime. The red arrow is the only call that writes difficulty to AI drivers.}}{26}{figure.caption.52}\protected@file@percent }
-\newlabel{fig:classes}{{5}{26}{Simplified class diagram of the runtime. The red arrow is the only call that writes difficulty to AI drivers}{figure.caption.52}{}}
-\@writefile{toc}{\contentsline {paragraph}{Contracts.}{26}{section*.53}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Model runtime.}{26}{section*.54}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Weekend flow and saves.}{26}{section*.55}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Main runtime components. The red arrow is the only path that writes difficulty to the AI drivers.}}{20}{figure.caption.36}\protected@file@percent }
+\newlabel{fig:classes}{{5}{20}{Main runtime components. The red arrow is the only path that writes difficulty to the AI drivers}{figure.caption.36}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}Enforcing the Invariants in Code}{20}{subsection.6.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle on the right was later removed.}}{21}{figure.caption.41}\protected@file@percent }
+\newlabel{fig:menu}{{6}{21}{Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle on the right was later removed}{figure.caption.41}{}}
+\@writefile{toc}{\contentsline {paragraph}{One write path.}{21}{section*.37}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Fixed check order in the governor.}{21}{section*.38}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Difficulty without physics access.}{21}{section*.39}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Cheap planning.}{21}{section*.40}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}User Interface}{21}{subsection.6.3}\protected@file@percent }
 \citation{unity6docs}
 \citation{paszke2019pytorch}
 \citation{pedregosa2011sklearn}
-\citation{barlow1972isotonic}
 \citation{onnx}
 \citation{anthropic2026claudecode}
-\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle visible on the right was removed in the final clean-up.}}{27}{figure.caption.57}\protected@file@percent }
-\newlabel{fig:menu}{{6}{27}{Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle visible on the right was removed in the final clean-up}{figure.caption.57}{}}
-\@writefile{toc}{\contentsline {paragraph}{Qualifying.}{27}{section*.56}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}User Interface}{27}{subsection.6.2}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Pre-qualifying review after skipping all practice (left) and the weekend hub after the race (right), showing session statuses Skipped, Ended Early and Completed.}}{28}{figure.caption.58}\protected@file@percent }
-\newlabel{fig:review}{{7}{28}{Pre-qualifying review after skipping all practice (left) and the weekend hub after the race (right), showing session statuses Skipped, Ended Early and Completed}{figure.caption.58}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Race view with the timing tower, minimap and driver panel (left), and in-race visuals with post-processing, tyre smoke and the shaped car body (right).}}{28}{figure.caption.59}\protected@file@percent }
-\newlabel{fig:hud}{{8}{28}{Race view with the timing tower, minimap and driver panel (left), and in-race visuals with post-processing, tyre smoke and the shaped car body (right)}{figure.caption.59}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}Technology Stack}{28}{subsection.6.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.4}Code Highlights}{28}{subsection.6.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Fairness governor.}{28}{section*.62}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Technology stack.}}{28}{table.caption.61}\protected@file@percent }
-\newlabel{tab:stack}{{7}{28}{Technology stack}{table.caption.61}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Top views of the Hanoi-style street circuit (left) and the oval (right).}}{29}{figure.caption.60}\protected@file@percent }
-\newlabel{fig:circuits}{{9}{29}{Top views of the Hanoi-style street circuit (left) and the oval (right)}{figure.caption.60}{}}
-\newlabel{lst:gov}{{1.1}{29}{Order of checks in \texttt {FairnessGovernor.Evaluate} (shortened)}{lstlisting.1.1}{}}
-\@writefile{lol}{\contentsline {lstlisting}{\numberline {1.1}{\ignorespaces Order of checks in \texttt  {FairnessGovernor.Evaluate} (shortened).}}{29}{lstlisting.1.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Single write path.}{29}{section*.63}\protected@file@percent }
-\newlabel{lst:app}{{1.2}{29}{Independent re-check in \texttt {DifficultyConfigApplier.TryApply} (shortened)}{lstlisting.1.2}{}}
-\@writefile{lol}{\contentsline {lstlisting}{\numberline {1.2}{\ignorespaces Independent re-check in \texttt  {DifficultyConfigApplier.TryApply} (shortened).}}{29}{lstlisting.1.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Difficulty as driver settings only.}{29}{section*.64}\protected@file@percent }
-\newlabel{lst:pace}{{1.3}{30}{\texttt {PaceProfileMapper}: the only effect of difficulty}{lstlisting.1.3}{}}
-\@writefile{lol}{\contentsline {lstlisting}{\numberline {1.3}{\ignorespaces \texttt  {PaceProfileMapper}: the only effect of difficulty.}}{30}{lstlisting.1.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Speed profile braking pass.}{30}{section*.65}\protected@file@percent }
-\newlabel{lst:speed}{{1.4}{30}{Backward braking pass in \texttt {SpeedProfile}}{lstlisting.1.4}{}}
-\@writefile{lol}{\contentsline {lstlisting}{\numberline {1.4}{\ignorespaces Backward braking pass in \texttt  {SpeedProfile}.}}{30}{lstlisting.1.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{MPC stage cost.}{30}{section*.66}\protected@file@percent }
-\newlabel{lst:mpc}{{1.5}{30}{Stage cost of the MPC rollout}{lstlisting.1.5}{}}
-\@writefile{lol}{\contentsline {lstlisting}{\numberline {1.5}{\ignorespaces Stage cost of the MPC rollout.}}{30}{lstlisting.1.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {7}Experimental Results and Evaluation}{30}{section.7}\protected@file@percent }
-\newlabel{sec:results}{{7}{30}{Experimental Results and Evaluation}{section.7}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.1}Experimental Setup}{30}{subsection.7.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Python simulator.}{30}{section*.67}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Weekend hub before the first practice session (left) and race start with the start lights (right).}}{22}{figure.caption.42}\protected@file@percent }
+\newlabel{fig:practice}{{7}{22}{Weekend hub before the first practice session (left) and race start with the start lights (right)}{figure.caption.42}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Pre-qualifying review after skipping all practice (left) and weekend hub after the race (right).}}{22}{figure.caption.43}\protected@file@percent }
+\newlabel{fig:review}{{8}{22}{Pre-qualifying review after skipping all practice (left) and weekend hub after the race (right)}{figure.caption.43}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.4}Technology Stack}{22}{subsection.6.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7}Experimental Results and Evaluation}{22}{section.7}\protected@file@percent }
+\newlabel{sec:results}{{7}{22}{Experimental Results and Evaluation}{section.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.1}Experimental Setup}{22}{subsection.7.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Python simulator.}{22}{section*.47}\protected@file@percent }
 \citation{wilson1927probable}
 \citation{brier1950verification}
 \citation{lin1991divergence}
-\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE).}}{31}{table.caption.71}\protected@file@percent }
-\newlabel{tab:resp}{{8}{31}{Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE)}{table.caption.71}{}}
-\@writefile{toc}{\contentsline {paragraph}{Unity game.}{31}{section*.68}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Statistical treatment.}{31}{section*.69}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.2}Validation of the Learned Models}{31}{subsection.7.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Tactical response model.}{31}{section*.70}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Player-pace model (M01).}{31}{section*.72}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Release gate.}{31}{section*.76}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Player-pace model M01 on 2088 held-out laps.}}{32}{table.caption.73}\protected@file@percent }
-\newlabel{tab:m01}{{9}{32}{Player-pace model M01 on 2088 held-out laps}{table.caption.73}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Multi-step forecast error of the player-pace model over a three-lap horizon (232 held-out sequences).}}{32}{figure.caption.74}\protected@file@percent }
-\newlabel{fig:m01h3}{{10}{32}{Multi-step forecast error of the player-pace model over a three-lap horizon (232 held-out sequences)}{figure.caption.74}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.3}Tactical Driver Comparison}{32}{subsection.7.3}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces M01 accuracy by amount of clean evidence (cold-start regimes).}}{32}{table.caption.75}\protected@file@percent }
-\newlabel{tab:coldstart}{{10}{32}{M01 accuracy by amount of clean evidence (cold-start regimes)}{table.caption.75}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}}{33}{table.caption.77}\protected@file@percent }
-\newlabel{tab:tactics}{{11}{33}{Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets)}{table.caption.77}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Clean pass, clean defence and contact rates of the four tactical drivers in the simulator.}}{33}{figure.caption.78}\protected@file@percent }
-\newlabel{fig:tactics}{{11}{33}{Clean pass, clean defence and contact rates of the four tactical drivers in the simulator}{figure.caption.78}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.4}Challenge Adaptation Comparison}{33}{subsection.7.4}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces Pace-band error (s per lap) of the challenge planners, by amount of player evidence. Simulator, 3 circuits $\times $ 6 bot families.}}{34}{table.caption.79}\protected@file@percent }
-\newlabel{tab:planners}{{12}{34}{Pace-band error (s per lap) of the challenge planners, by amount of player evidence. Simulator, 3 circuits $\times $ 6 bot families}{table.caption.79}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces Pace-band error in competitive mode by amount of clean player evidence.}}{34}{figure.caption.80}\protected@file@percent }
-\newlabel{fig:planners}{{12}{34}{Pace-band error in competitive mode by amount of clean player evidence}{figure.caption.80}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.5}AI Pace Calibration (M02)}{34}{subsection.7.5}\protected@file@percent }
-\newlabel{sec:m02results}{{7.5}{34}{AI Pace Calibration (M02)}{subsection.7.5}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces Measured AI pace (M02 calibration) on the three circuits. Each point is the mean of three clean laps.}}{35}{figure.caption.81}\protected@file@percent }
-\newlabel{fig:sweep}{{13}{35}{Measured AI pace (M02 calibration) on the three circuits. Each point is the mean of three clean laps}{figure.caption.81}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces Unity race experiments (22 AI cars, Expert difficulty, 3 laps, 3 races per row). Values per race.}}{35}{table.caption.82}\protected@file@percent }
-\newlabel{tab:unity}{{13}{35}{Unity race experiments (22 AI cars, Expert difficulty, 3 laps, 3 races per row). Values per race}{table.caption.82}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.6}AI Racing in Unity}{35}{subsection.7.6}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Smoke races on the final build.}{36}{section*.83}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.7}Effect of the Shared Physics Change}{36}{subsection.7.7}\protected@file@percent }
-\newlabel{sec:physicschange}{{7.7}{36}{Effect of the Shared Physics Change}{subsection.7.7}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.8}Fairness and Acceptance Checks}{36}{subsection.7.8}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.9}Analysis and Discussion}{36}{subsection.7.9}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Race view with timing tower and minimap (left), and in-race visuals (right).}}{23}{figure.caption.44}\protected@file@percent }
+\newlabel{fig:hud}{{9}{23}{Race view with timing tower and minimap (left), and in-race visuals (right)}{figure.caption.44}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Top views of the Hanoi-style street circuit (left) and the oval (right).}}{23}{figure.caption.45}\protected@file@percent }
+\newlabel{fig:circuits}{{10}{23}{Top views of the Hanoi-style street circuit (left) and the oval (right)}{figure.caption.45}{}}
+\@writefile{toc}{\contentsline {paragraph}{Unity game.}{23}{section*.48}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Statistics.}{23}{section*.49}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Technology stack.}}{23}{table.caption.46}\protected@file@percent }
+\newlabel{tab:stack}{{7}{23}{Technology stack}{table.caption.46}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE).}}{24}{table.caption.51}\protected@file@percent }
+\newlabel{tab:resp}{{8}{24}{Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE)}{table.caption.51}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Player-pace model M01 on 2088 held-out laps.}}{24}{table.caption.53}\protected@file@percent }
+\newlabel{tab:m01}{{9}{24}{Player-pace model M01 on 2088 held-out laps}{table.caption.53}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.2}Validation of the Learned Models}{24}{subsection.7.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Response model.}{24}{section*.50}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Player-pace model.}{24}{section*.52}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Release gate.}{24}{section*.56}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces M01 accuracy by amount of clean evidence.}}{24}{table.caption.55}\protected@file@percent }
+\newlabel{tab:coldstart}{{10}{24}{M01 accuracy by amount of clean evidence}{table.caption.55}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Multi-step forecast error of the player-pace model (232 held-out sequences).}}{25}{figure.caption.54}\protected@file@percent }
+\newlabel{fig:m01h3}{{11}{25}{Multi-step forecast error of the player-pace model (232 held-out sequences)}{figure.caption.54}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}}{25}{table.caption.57}\protected@file@percent }
+\newlabel{tab:tactics}{{11}{25}{Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets)}{table.caption.57}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.3}Tactical Driver Comparison}{25}{subsection.7.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.4}Challenge Adaptation Comparison}{25}{subsection.7.4}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces Clean pass, clean defence and contact rates of the four tactical drivers (WM: world model).}}{26}{figure.caption.58}\protected@file@percent }
+\newlabel{fig:tactics}{{12}{26}{Clean pass, clean defence and contact rates of the four tactical drivers (WM: world model)}{figure.caption.58}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces Pace-band error (s per lap) of the challenge planners by amount of player evidence (simulator, 3 circuits $\times $ 6 bot families).}}{26}{table.caption.59}\protected@file@percent }
+\newlabel{tab:planners}{{12}{26}{Pace-band error (s per lap) of the challenge planners by amount of player evidence (simulator, 3 circuits $\times $ 6 bot families)}{table.caption.59}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.5}AI Pace Calibration}{26}{subsection.7.5}\protected@file@percent }
+\newlabel{sec:m02results}{{7.5}{26}{AI Pace Calibration}{subsection.7.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces Pace-band error in competitive mode by amount of clean player evidence.}}{27}{figure.caption.60}\protected@file@percent }
+\newlabel{fig:planners}{{13}{27}{Pace-band error in competitive mode by amount of clean player evidence}{figure.caption.60}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces Measured AI pace on the three circuits (mean of three clean laps per point).}}{27}{figure.caption.61}\protected@file@percent }
+\newlabel{fig:sweep}{{14}{27}{Measured AI pace on the three circuits (mean of three clean laps per point)}{figure.caption.61}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.6}AI Racing in Unity}{27}{subsection.7.6}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces Unity race experiments (22 AI cars, highest difficulty, 3 laps, 3 races per row). Values per race.}}{28}{table.caption.62}\protected@file@percent }
+\newlabel{tab:unity}{{13}{28}{Unity race experiments (22 AI cars, highest difficulty, 3 laps, 3 races per row). Values per race}{table.caption.62}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.7}Effect of the Shared Physics Change}{28}{subsection.7.7}\protected@file@percent }
+\newlabel{sec:physicschange}{{7.7}{28}{Effect of the Shared Physics Change}{subsection.7.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.8}Fairness and Acceptance Checks}{28}{subsection.7.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.9}Discussion}{28}{subsection.7.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Objectives.}{28}{section*.63}\protected@file@percent }
 \citation{missura2009player}
 \citation{lakshminarayanan2017ensembles}
 \citation{schwarting2018planning}
 \citation{wurman2022gt}
 \citation{hunicke2005dda}
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.10}Interpretation in the Light of Related Work}{37}{subsection.7.10}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Prediction-first adaptation.}{37}{section*.84}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Uncertainty that is actually used.}{37}{section*.85}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Interaction-aware racecraft at game cost.}{37}{section*.86}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Fair difficulty versus rubber-banding.}{38}{section*.87}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {7.11}Limitations and Threats to Validity}{38}{subsection.7.11}\protected@file@percent }
-\newlabel{sec:limitations}{{7.11}{38}{Limitations and Threats to Validity}{subsection.7.11}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {8}Conclusion and Future Work}{38}{section.8}\protected@file@percent }
-\newlabel{sec:conclusion}{{8}{38}{Conclusion and Future Work}{section.8}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {8.1}Summary}{38}{subsection.8.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Trade-offs.}{29}{section*.64}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.10}Interpretation in the Light of Related Work}{29}{subsection.7.10}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Prediction-first adaptation.}{29}{section*.65}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Uncertainty that is used.}{29}{section*.66}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Interaction-aware racecraft at game cost.}{29}{section*.67}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Fair difficulty versus rubber-banding.}{29}{section*.68}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.11}Limitations}{30}{subsection.7.11}\protected@file@percent }
+\newlabel{sec:limitations}{{7.11}{30}{Limitations}{subsection.7.11}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {8}Conclusion and Future Work}{30}{section.8}\protected@file@percent }
+\newlabel{sec:conclusion}{{8}{30}{Conclusion and Future Work}{section.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.1}Summary}{30}{subsection.8.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.2}Reflections on the Collaboration}{30}{subsection.8.2}\protected@file@percent }
 \bibstyle{splncs04}
 \bibdata{references}
 \bibcite{angelopoulos2021conformal}{1}
-\@writefile{toc}{\contentsline {subsection}{\numberline {8.2}Reflections on the Collaboration}{39}{subsection.8.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {8.3}Future Work}{39}{subsection.8.3}\protected@file@percent }
 \bibcite{anthropic2026claudecode}{2}
-\bibcite{barlow1972isotonic}{3}
-\bibcite{betz2022survey}{4}
-\bibcite{brier1950verification}{5}
-\bibcite{camacho2007mpc}{6}
-\bibcite{cardamone2009imitation}{7}
-\bibcite{catmull1974splines}{8}
-\bibcite{coulter1992purepursuit}{9}
-\bibcite{csikszentmihalyi1990flow}{10}
-\bibcite{gorishniy2022embeddings}{11}
-\bibcite{guo2017calibration}{12}
-\bibcite{ha2018worldmodels}{13}
-\bibcite{heilmeier2020mincurv}{14}
-\bibcite{hunicke2005dda}{15}
-\bibcite{lakshminarayanan2017ensembles}{16}
-\bibcite{lin1991divergence}{17}
-\bibcite{liniger2015rc}{18}
-\bibcite{loiacono2010championship}{19}
-\bibcite{loshchilov2017sgdr}{20}
-\bibcite{loshchilov2019adamw}{21}
-\bibcite{millington2019aigames}{22}
-\bibcite{missura2009player}{23}
-\bibcite{murphy2012ml}{24}
-\bibcite{nix1994meanvar}{25}
-\bibcite{onnx}{26}
-\bibcite{pacejka2012tyre}{27}
-\bibcite{paszke2019pytorch}{28}
-\bibcite{pedregosa2011sklearn}{29}
-\bibcite{schwarting2018planning}{30}
-\bibcite{shazeer2020glu}{31}
-\bibcite{spronck2006dynamic}{32}
-\bibcite{togelius2007personalised}{33}
-\bibcite{unity6docs}{34}
-\bibcite{unigraz2025ai}{35}
-\bibcite{wilson1927probable}{36}
-\bibcite{wurman2022gt}{37}
-\bibcite{yannakakis2018aigames}{38}
-\bibcite{zhang2019rmsnorm}{39}
-\bibcite{zohaib2018dda}{40}
-\@writefile{toc}{\contentsline {section}{\numberline {A}Reproducing the Results}{42}{section.1}\protected@file@percent }
-\newlabel{app:repro}{{A}{42}{Reproducing the Results}{section.1}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {B}Model Inputs}{42}{section.2}\protected@file@percent }
-\newlabel{app:features}{{B}{42}{Model Inputs}{section.2}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces Input features of the two learned models.}}{42}{table.caption.89}\protected@file@percent }
-\newlabel{tab:features}{{14}{42}{Input features of the two learned models}{table.caption.89}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {C}Simulated Player-Bot Families}{42}{section.3}\protected@file@percent }
-\newlabel{app:bots}{{C}{42}{Simulated Player-Bot Families}{section.3}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {15}{\ignorespaces Player-bot families used for training and evaluation. Base pace is relative to the reference lap; the last two families are never used for training.}}{43}{table.caption.90}\protected@file@percent }
-\newlabel{tab:bots}{{15}{43}{Player-bot families used for training and evaluation. Base pace is relative to the reference lap; the last two families are never used for training}{table.caption.90}{}}
-\gdef \@abspage@last{43}
+\bibcite{betz2022survey}{3}
+\bibcite{brier1950verification}{4}
+\bibcite{camacho2007mpc}{5}
+\bibcite{cardamone2009imitation}{6}
+\bibcite{catmull1974splines}{7}
+\bibcite{coulter1992purepursuit}{8}
+\bibcite{csikszentmihalyi1990flow}{9}
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.3}Future Work}{31}{subsection.8.3}\protected@file@percent }
+\bibcite{gorishniy2022embeddings}{10}
+\bibcite{guo2017calibration}{11}
+\bibcite{ha2018worldmodels}{12}
+\bibcite{heilmeier2020mincurv}{13}
+\bibcite{hunicke2005dda}{14}
+\bibcite{lakshminarayanan2017ensembles}{15}
+\bibcite{lin1991divergence}{16}
+\bibcite{liniger2015rc}{17}
+\bibcite{loiacono2010championship}{18}
+\bibcite{loshchilov2017sgdr}{19}
+\bibcite{loshchilov2019adamw}{20}
+\bibcite{millington2019aigames}{21}
+\bibcite{missura2009player}{22}
+\bibcite{murphy2012ml}{23}
+\bibcite{nix1994meanvar}{24}
+\bibcite{onnx}{25}
+\bibcite{pacejka2012tyre}{26}
+\bibcite{paszke2019pytorch}{27}
+\bibcite{pedregosa2011sklearn}{28}
+\bibcite{schwarting2018planning}{29}
+\bibcite{shazeer2020glu}{30}
+\bibcite{spronck2006dynamic}{31}
+\bibcite{togelius2007personalised}{32}
+\bibcite{unity6docs}{33}
+\bibcite{wilson1927probable}{34}
+\bibcite{wurman2022gt}{35}
+\bibcite{yannakakis2018aigames}{36}
+\bibcite{zhang2019rmsnorm}{37}
+\bibcite{zohaib2018dda}{38}
+\@writefile{toc}{\contentsline {section}{\numberline {A}Reproducing the Results}{33}{section.1}\protected@file@percent }
+\newlabel{app:repro}{{A}{33}{Reproducing the Results}{section.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {B}Model Inputs}{34}{section.2}\protected@file@percent }
+\newlabel{app:features}{{B}{34}{Model Inputs}{section.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces Input features of the two learned models.}}{34}{table.caption.70}\protected@file@percent }
+\newlabel{tab:features}{{14}{34}{Input features of the two learned models}{table.caption.70}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {C}Simulated Player-Bot Families}{34}{section.3}\protected@file@percent }
+\newlabel{app:bots}{{C}{34}{Simulated Player-Bot Families}{section.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {15}{\ignorespaces Player-bot families. Base pace is relative to the reference lap; the last two families are never used for training.}}{34}{table.caption.71}\protected@file@percent }
+\newlabel{tab:bots}{{15}{34}{Player-bot families. Base pace is relative to the reference lap; the last two families are never used for training}{table.caption.71}{}}
+\gdef \@abspage@last{34}

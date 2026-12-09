@@ -2,29 +2,25 @@
 
 \subsection{Summary}
 
-This project built an F1-inspired racing game in which the opponents adapt the challenge without changing the rules. Human and AI cars share one physics model and one rule set. Difficulty changes only three driver settings, it is recommended before qualifying with visible evidence and uncertainty, and in competitive mode it is locked for qualifying and the race. Two predictive loops make this design work. The tactical loop gives each AI driver interaction-aware racecraft: it rolls out each candidate manoeuvre against five possible rival responses predicted by a calibrated neural ensemble. The challenge loop predicts player and AI pace over three laps and chooses a difficulty with a constrained MPC, whose proposals must pass an independent governor before a single applier writes them.
+We built an F1-inspired racing game in which opponents adapt the challenge without changing the rules. Human and AI cars share one physics model and one rule set. Difficulty changes only three driver settings; it is recommended before qualifying with visible evidence and uncertainty, and in competitive mode it is locked for qualifying and the race. A tactical loop gives each AI driver interaction-aware racecraft by evaluating manoeuvres against predicted rival responses. A challenge loop predicts player and AI pace and selects a difficulty with a constrained MPC whose proposals must pass an independent governor.
 
-In simulation, the neural world-model driver defended cleanly in 60.2\% of situations against 41.9\% for a non-interactive lookahead, at an equal contact rate. The predictive planner reduced the pace-band error by 37\% compared with a fixed default, with zero live changes in competitive mode and zero fairness violations. In Unity, a path-conflict safety check eliminated resets after the first lap in all tested races. All twelve model release gates passed, and the C\# runtime reproduces the Python models to about $10^{-6}$.
-
-The central lesson is that fairness and adaptivity are compatible if they are separated into different components with clear authority. Prediction can be as sophisticated as the data allows, because it can never write anything by itself.
+In simulation, the neural world-model driver defended cleanly in 60.2\% of situations against 41.9\% for a non-interactive lookahead, at an equal contact rate. The predictive planner reduced the pace-band error by 37\% compared with a fixed default, with no difficulty change during competitive races and no fairness violation. In Unity, a path-conflict check eliminated resets after the first lap in all tested races. The main lesson is that fairness and adaptivity are compatible when prediction and authority are separated: prediction can be as complex as the data allows, because it cannot write anything by itself.
 
 \subsection{Reflections on the Collaboration}
 
-\TBD{each member adds a short personal reflection}. From the project history, three lessons stand out:
 \begin{itemize}
-\item \textbf{Write the invariants first.} The fairness invariants were fixed in the specification before any adaptive code existed. Several tempting shortcuts (a catch-up boost to create overtakes, using qualifying to retune the race) were rejected quickly because the rule was already written down and agreed.
-\item \textbf{Logs over intuition.} Several plausible hypotheses were wrong: defending did not cause crashes, a larger skill spread did not create passes, and one early analysis measured the wrong part of the track. The structured race logs and batch scripts turned these discussions into measurements.
-\item \textbf{Integrate often.} Parallel branches for driving, world model and polishing moved fast but produced large merge conflicts in the central AI driver class. Earlier and smaller merges, and a stable interface for tactical drivers, would have saved time.
+    \item \textbf{Write the invariants first.} The fairness invariants were fixed before any adaptive code existed. Tempting shortcuts, such as a catch-up boost to create overtakes or using qualifying to retune the race, were rejected quickly because the rule was already written down and agreed.
+    \item \textbf{Logs over intuition.} Several plausible hypotheses were wrong: defending did not cause crashes, a larger skill spread did not create passes, and one early analysis measured the wrong part of the track. Structured race logs and batch scripts turned these discussions into measurements.
+    \item \textbf{Integrate often.} Parallel branches for driving, world model and polishing progressed quickly but caused large merge conflicts in the central AI driver. Smaller and earlier merges, and a stable interface for tactical drivers from the start, would have saved time.
 \end{itemize}
 
 \subsection{Future Work}
 
 \begin{enumerate}
-\item \textbf{Human study.} The most important next step is an opt-in play-test with a consent screen and pseudonymised export, measuring perceived fairness, challenge match and enjoyment separately from simulated metrics.
-\item \textbf{Re-measure on the current physics.} Repeat the Unity comparisons with the new slipstream and DRS settings, with larger batches (at least ten races per configuration) and logging of light contact.
-\item \textbf{Calibration support.} Collect more pace-sweep levels and traffic laps, so that the Hanoi-style circuit and the oval become \emph{supported} for planning.
-\item \textbf{Season mode.} Carry the player profile across weekends and add championship standings, as the specification foresees for 19--22 weekends.
-\item \textbf{Richer tactical models.} Extend the world model from duels to small groups of cars, and compare the learned response model in closed loop in Unity, not only in the simulator.
-\item \textbf{Alternative planners.} Compare the MPC with Bayesian optimisation or a contextual bandit over difficulty, and test whether a learned transition model improves on the analytical gap model.
-\item \textbf{Code structure.} Split the single code assembly into the separate assemblies of the specification, so that the compiler enforces the dependency rules (for example, that the planner cannot reach the vehicle physics).
+    \item \textbf{Human study.} An opt-in play-test with consent and pseudonymised data, measuring perceived fairness, challenge match and enjoyment separately from simulated metrics.
+    \item \textbf{Re-measurement.} Repeat the Unity comparisons on the current physics with at least ten races per configuration and logging of light contacts.
+    \item \textbf{Calibration support.} More pace-sweep levels and traffic laps, so that the Hanoi-style circuit and the oval are inside model support.
+    \item \textbf{Season mode.} Carry the player profile across weekends and add championship standings.
+    \item \textbf{Richer tactics.} Extend the world model from duels to groups of cars, and compare the response models in closed loop in Unity.
+    \item \textbf{Alternative planners.} Compare the MPC with Bayesian optimisation or a contextual bandit, and test a learned transition model instead of the analytical gap model.
 \end{enumerate}
