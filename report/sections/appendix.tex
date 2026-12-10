@@ -2,12 +2,12 @@
 
 The repository contains the Unity project, the Python training and evaluation code, and the design documents.
 \begin{itemize}
-\item \textbf{Game.} Open the Unity project with Unity~6 and start the main circuit scene. The player drives with the keyboard; one key toggles DRS, one resets the car, one shows the racing line and one shows the tactical debug view.
-\item \textbf{Acceptance checks.} The self-check and the model parity check are started from the editor's tools menu and print their results to the console.
-\item \textbf{Pace calibration.} A pace sweep, also started from the tools menu, drives the AI at five difficulty levels and writes the measured lap times to the calibration folder of the Python project.
-\item \textbf{Training and release.} After installing the Python requirements, one command trains both ensembles, runs the twelve release gates and writes a gate report.
-\item \textbf{Simulator benchmarks.} One command runs all tactical and planner comparisons of Section~\ref{sec:results} and writes a summary report.
-\item \textbf{Race logs.} Every race writes an event log and a telemetry file to the log folder of the Unity project.
+\item \textbf{Game.} Open \texttt{Unity/} in Unity~6 (\texttt{6000.6.9f1}), open \texttt{Assets/Scenes/F1CircuitScene.unity}, and press Play. The player drives with \texttt{WASD}; \texttt{Shift} toggles DRS, \texttt{R} resets the car, \texttt{L} shows the racing line and \texttt{T} shows the tactical debug view.
+\item \textbf{Acceptance checks.} Run \texttt{Tools > Run Seam Self-Check} and \texttt{Tools > AI > Verify Neural Model Parity (T07)} from the Unity editor menu; results print to the console.
+\item \textbf{Pace calibration.} Run \texttt{Tools > AI > Run Pace Sweep} from the editor menu to drive the AI at five difficulty levels and write the measured lap times to \texttt{Python/calibration/ai\_pace\_sweep.csv}.
+\item \textbf{Training and release.} Install dependencies with \texttt{pip install -r Python/requirements.txt}, run the Python unit tests with \texttt{pytest Python/tests}, and from \texttt{Python/} run \texttt{python -m training.release\_gate} to train both ensembles, run the twelve release gates and write \texttt{Python/artifacts/release\_gate\_report.json}.
+\item \textbf{Simulator benchmarks.} From \texttt{Python/}, run \texttt{python -m evaluation.evaluate\_all} to execute the tactical and challenge-planner comparisons of Section~\ref{sec:results} and write \texttt{Python/evaluation/evaluation\_report.md}.
+\item \textbf{Race logs.} Every Unity race writes \texttt{Unity/Logs/race\_log.txt} and \texttt{Unity/Logs/ai\_telemetry.csv}.
 \end{itemize}
 
 \section{Model Inputs}\label{app:features}

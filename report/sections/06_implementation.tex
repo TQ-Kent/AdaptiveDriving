@@ -68,13 +68,67 @@ The race weekend state survives scene changes and is saved as JSON at every sess
 
 Several implementation choices make the fairness invariants easy to verify by reading the code.
 
-\paragraph{One write path.} Exactly one method in the code base changes an AI driver's difficulty, and only the applier calls it. The applier does not trust the governor's decision alone: it reads the live policy state again and repeats the lock, version and session checks immediately before writing. A proposal that was approved before a session change is therefore refused after it.
+\paragraph{One write path.} Exactly one method in the code base changes an AI driver's difficulty, and only the applier calls it (Listing~\ref{lst:applier}). The applier does not trust the governor's decision alone: it reads the live policy state again and repeats the lock, version and session checks immediately before writing. A proposal that was approved before a session change is therefore refused after it.
 
 \paragraph{Fixed check order in the governor.} The governor runs its checks in the order of Algorithm~\ref{alg:governor}: invalid values first, then stale versions and expiry, then the competitive lock, and only then the training-mode rules. Every exit writes an audit record with a reason code, so every refused or modified proposal can be traced after a race. The competitive lock is enforced by two short conditions, one for qualifying and one for the race.
 
-\paragraph{Difficulty without physics access.} The pace mapper is a pure function from difficulty and skill offset to the three driver settings of Section~\ref{sec:driver}. It has no reference to the car model, so difficulty cannot change grip, power or mass. Non-finite inputs map to the slowest setting.
+\paragraph{Difficulty without physics access.} The pace mapper is a pure function from difficulty and skill offset to the three driver settings of Section~\ref{sec:driver} (Listing~\ref{lst:mapper}). It has no reference to the car model, so difficulty cannot change grip, power or mass. Non-finite inputs map to the slowest setting.
 
 \paragraph{Cheap planning.} The speed profile, including the backward braking pass, is computed once per lane at the start of a session, so a physics tick only reads a precomputed table. In the MPC, the player forecasts are computed once per planning call and reused for every candidate difficulty sequence; the search over candidates then needs only table look-ups and arithmetic.
+
+\subsection{Code Highlights}
+
+Listing~\ref{lst:applier} shows the single difficulty write gate in \texttt{DifficultyConfigApplier.TryApply}. Before invoking \texttt{SetDifficulty}, it re-snapshots the live policy state and rejects stale policy versions, expired tokens or locked competitive sessions. Listing~\ref{lst:mapper} shows \texttt{PaceProfileMapper}, confirming that difficulty maps solely to speed-planning targets and never touches vehicle physics.
+
+\begin{lstlisting}[float=tbp, caption={Single difficulty write path with live lock and version re-checks (\texttt{DifficultyConfigApplier.TryApply}).},label={lst:applier}]
+public bool TryApply(in ApprovedDifficultyConfig cfg, IReadOnlyList<AIDriver> drivers,
+                     float nowS, out string statusReason)
+{
+  if (cfg.Outcome != GovernorOutcome.Approved &&
+      cfg.Outcome != GovernorOutcome.ClampedAndApproved) {
+    statusReason = cfg.ReasonCode ?? "NOT_APPROVED"; return false;
+  }
+  ChallengeContext live = _policy.Snapshot();
+  if (cfg.PolicyVersion != live.PolicyVersion ||
+      !string.Equals(cfg.SessionId, live.SessionId, StringComparison.Ordinal)) {
+    statusReason = FairnessReasonCodes.StalePolicyVersion; return false;
+  }
+  if (cfg.ExpiryTimeS > 0f && nowS > cfg.ExpiryTimeS) {
+    statusReason = FairnessReasonCodes.ExpiredProposal; return false;
+  }
+  if (live.Session == SessionType.Qualifying ||
+      (live.Session == SessionType.Race &&
+       live.Mode == ChallengeMode.CompetitiveSeason && live.CompetitiveLockActive)) {
+    statusReason = FairnessReasonCodes.LockedCompetitiveSession; return false;
+  }
+  for (int i = 0; i < drivers.Count; i++)
+    if (drivers[i] != null) drivers[i].SetDifficulty(cfg.ApprovedDifficulty);
+  _policy.NotifyApprovedDifficultyApplied(cfg.ApprovedDifficulty);
+  statusReason = FairnessReasonCodes.Approved;
+  return true;
+}
+\end{lstlisting}
+
+\begin{lstlisting}[float=tbp, caption={Pure mapping from difficulty and skill offset to AI pace targets (\texttt{PaceProfileMapper}).},label={lst:mapper}]
+public static readonly PaceSettings Slowest = new PaceSettings {
+  gripUtilization = 0.80f, brakeDecel = 19f, throttleDemand = 0.90f };
+public static readonly PaceSettings Fastest = new PaceSettings {
+  gripUtilization = 1.52f, brakeDecel = 27.5f, throttleDemand = 1.00f };
+
+public static float Effective(float sessionDifficulty, OpponentIdentity id) {
+  float d = sessionDifficulty + id.skillOffset;
+  return float.IsFinite(d) ? Mathf.Clamp01(d) : 0f;
+}
+
+public static PaceSettings Map(float sessionDifficulty, OpponentIdentity id) {
+  float t = Effective(sessionDifficulty, id);
+  return new PaceSettings {
+    gripUtilization = Mathf.Lerp(Slowest.gripUtilization, Fastest.gripUtilization, t),
+    brakeDecel      = Mathf.Lerp(Slowest.brakeDecel, Fastest.brakeDecel, t),
+    throttleDemand  = Mathf.Lerp(Slowest.throttleDemand, Fastest.throttleDemand, t),
+  };
+}
+\end{lstlisting}
 
 \subsection{User Interface}
 

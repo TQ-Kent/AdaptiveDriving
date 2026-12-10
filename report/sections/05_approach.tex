@@ -50,14 +50,20 @@ Figure~\ref{fig:overview} shows the main components. Three paths connect them. T
 
 \subsection{Shared Simulation}\label{sec:shared}
 
-Each circuit is a closed Catmull--Rom spline~\cite{catmull1974splines} through control points, sampled into a centre line with curvature $\kappa(s)$ at distance $s$. The three circuits are a Monza-style circuit (2.48\,km), a Hanoi-style street circuit and a flat oval.
+Each circuit is a closed Catmull--Rom spline~\cite{catmull1974splines} through control points, sampled into a centre line with curvature $\kappa(s)$ at distance $s$. The three circuits are a Monza-style circuit (2.48\,km), a Hanoi-style street circuit (3.72\,km) and a flat oval (2.48\,km).
 
-All cars use one rigid-body model with four wheel colliders and explicit aerodynamic forces:
+All cars use one rigid-body model with four wheel colliders (Fig.~\ref{fig:car}) and explicit aerodynamic forces:
 \begin{equation}
 F_\text{drag} = \tfrac12 \rho\, C_dA\, (1-\delta_\text{DRS})(1-\delta_\text{tow}\,\sigma)\, v^2,\qquad
 F_\text{down} = \tfrac12 \rho\, C_lA\, v^2,
 \end{equation}
 with $C_dA=1.4$\,m$^2$, $C_lA=4.8$\,m$^2$, a DRS drag reduction $\delta_\text{DRS}=0.46$, a full-slipstream reduction $\delta_\text{tow}=0.42$, and a slipstream strength $\sigma\in[0,1]$ that is non-zero only within 1.2\,s and 2.6\,m sideways behind another car. The car mass is 798\,kg. A simplified set of Formula~1 sporting rules applies to every car in the same way (Table~\ref{tab:rules}). The rules also restrict tactics: like the player, a defending AI may make only one move per straight and must not move under braking.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/car_34.png}
+\caption{Shared F1-inspired vehicle model used identically by human and AI drivers, showing front and rear wings, cockpit halo, four wheel colliders, track kerbs and safety barriers.}\label{fig:car}
+\end{figure}
 
 \begin{table}[tbp]
 \caption{Simplified sporting rules, applied identically to human and AI cars.}\label{tab:rules}
@@ -101,24 +107,28 @@ The driver is a pipeline of small controllers (Fig.~\ref{fig:pipeline}), in the 
 \caption{Driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking.}\label{fig:pipeline}
 \end{figure}
 
-\paragraph{Racing line and speed profile.} The racing line minimises the bending energy of a lateral offset from the centre line, a discrete relative of the minimum-curvature line~\cite{heilmeier2020mincurv}. Each driver receives a slightly shaped personal line, and passing lanes are offset from it. The lateral grip is $a_\text{lat}(v) = g_c + a\,v^2$, with mechanical grip $g_c$ and aerodynamic grip $a$. Setting $a_\text{lat} = v^2|\kappa|$ gives the corner speed
-\begin{equation}
-v_\text{corner}(s) = \min\!\Big(v_\text{top},\ \sqrt{g_c / (|\kappa(s)| - a)}\Big).
+\paragraph{Racing line and speed profile.} The racing line minimises the bending energy of a lateral offset from the centre line, a discrete relative of the minimum-curvature line~\cite{heilmeier2020mincurv}. Each driver receives a slightly shaped personal line, and passing lanes are offset from it. The planner's lateral grip model is $a_\text{lat}(v) = g_c + a\,v^2$, with mechanical grip $g_c$ and aerodynamic grip $a$ per unit $v^2$. Setting $a_\text{lat} = v^2|\kappa|$ gives the corner speed
+\begin{equation}\label{eq:vcorner}
+v_\text{corner}(s) =
+\begin{cases}
+  \min\!\Big(v_\text{top},\ \sqrt{g_c / (|\kappa(s)| - a)}\Big), & |\kappa(s)| > a,\\
+  v_\text{top}, & |\kappa(s)| \le a,
+\end{cases}
 \end{equation}
-A backward pass makes every corner reachable with braking deceleration $b$, reduced by the grip the corner already uses (friction circle, cf.~\cite{pacejka2012tyre}):
+where $v_\text{top}$ is the car's drag-limited top speed. Two backward passes around the closed loop make every corner reachable with braking deceleration $b$, reduced by the grip the corner already uses (friction circle, cf.~\cite{pacejka2012tyre}):
 \begin{equation}
 v_i \leftarrow \min\!\Big(v_i,\ \sqrt{v_{i+1}^2 + 2\,b\,\max\big(\phi,\sqrt{1-r^2}\big)\,\Delta s}\Big),\quad
 r = \min\!\Big(1,\ \frac{v_{i+1}^2\,|\kappa_{i+1}|}{g_c + a\,v_{i+1}^2}\Big),
 \end{equation}
-where $\phi$ is a minimum braking share.
+where $\Delta s$ is the arc-length step between adjacent spline samples, $\phi = 0.25$ is a minimum braking share, and the second pass wraps braking zones across the start--finish line.
 
 \paragraph{Difficulty mapping.} Difficulty changes only three driver settings. Driver $i$ uses the effective difficulty $d_i = \mathrm{clamp}(d + s_i, 0, 1)$, and
 \begin{equation}
 (\gamma, b, \tau)(d_i) = (1-d_i)\,(0.80,\ 19,\ 0.90) + d_i\,(1.52,\ 27.5,\ 1.00),
 \end{equation}
-where $\gamma$ is the grip-use factor, $b$ the braking deceleration in m\,s$^{-2}$ and $\tau$ the throttle demand. The fastest setting was calibrated with pace sweeps; a higher grip factor of 1.70 overshot corners.
+where $\gamma$ scales the planner's nominal lateral-grip reference ($1.6\,g$, a conservative steering-assist baseline below the tyres' physical peak) so that Eq.~\eqref{eq:vcorner} uses $g_c = \gamma\cdot 1.6\,g$ and scales aerodynamic grip $a$ proportionally with $\gamma$; $b$ is the planned braking deceleration in m\,s$^{-2}$ and $\tau$ is the throttle demand cap. Because $(\gamma,b,\tau)$ enter only the AI speed planner and never modify the shared PhysX tyre or engine parameters, $\gamma>1$ asks the controller to corner closer to the car's true physical limit rather than adding grip. The fastest setting was calibrated with pace sweeps; a higher factor of $\gamma=1.70$ caused the AI to overshoot corners.
 
-\paragraph{Control, safety and recovery.} Steering uses pure pursuit~\cite{coulter1992purepursuit} with look-ahead $L = \mathrm{clamp}(0.5\,v,\ 8,\ 45)$\,m. The pace controller tracks the planned speed 0.3\,s ahead. A per-corner memory lowers a corner's grip share after understeer or a crash and relaxes it after clean laps. The safety filter estimates the time to contact with every car in the path; it lifts the throttle below 1.5\,s, brakes below 0.75\,s and keeps a minimum headway. A path-conflict check also detects slower cars whose path will cross the own path before they appear straight ahead. A recovery controller resets a car that is stuck, reversed or against a barrier, with the same rule for human and AI. Algorithm~\ref{alg:tick} summarises one tick.
+\paragraph{Control, safety and recovery.} Steering uses pure pursuit~\cite{coulter1992purepursuit} with lookahead $L = \mathrm{clamp}(0.5\,v,\ 8,\ 45)$\,m. The pace controller tracks the planned speed 0.3\,s ahead. A per-corner memory lowers a corner's grip share after understeer or a crash and relaxes it after clean laps. The safety filter estimates the time to contact with every car in the path; it lifts the throttle below 1.5\,s, brakes below 0.75\,s and keeps a minimum headway. A path-conflict check also detects slower cars whose path will cross its own path before they appear straight ahead. A recovery controller resets a car that is stuck, reversed or against a barrier, with the same rule for human and AI. Algorithm~\ref{alg:tick} summarises one tick.
 
 \begin{algorithm}[t]
 \caption{One physics tick of an AI driver.}\label{alg:tick}
@@ -139,16 +149,39 @@ where $\gamma$ is the grip-use factor, $b$ the braking deceleration in m\,s$^{-2
 
 \subsection{Tactical Loop: Action-Conditioned World Model}\label{sec:tactics}
 
-\paragraph{Candidates and responses.} At each tactical tick the driver selects the most relevant rival and generates the legal subset of eight manoeuvres: hold line, follow in the tow, pass on the straight, attack inside, attack outside, switchback, defend inside and back out. Rules remove candidates before evaluation; for example, no manoeuvre starts past a corner apex, and an attack needs a free lane and an abort path. The rival may respond in five ways: hold its line, defend the inside, brake late, switch back or yield. The response probabilities $p(r\mid x,m)$ depend on the context $x$ and the candidate $m$ and come from a neural ensemble, or from hand-set templates as a fallback.
+\paragraph{Candidates and responses.} At each tactical tick (Fig.~\ref{fig:tactical_loop}) the driver selects the most relevant rival and generates the legal subset of eight manoeuvres: hold line, follow in the tow, pass on the straight, attack inside, attack outside, switchback, defend inside and back out. Rules remove candidates before evaluation; for example, no manoeuvre starts past a corner apex, and an attack needs a free lane and an abort path. The rival may respond in five ways: hold its line, defend the inside, brake late, switch back or yield. The response probabilities $p(r\mid x,m)$ depend on the context $x$ and the candidate $m$ and come from a neural ensemble, or from hand-set templates as a fallback.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=6mm and 4.5mm]
+\node[box=gray!10] (state) {Duel state $x$,\\style $\boldsymbol\pi$};
+\node[box=blue!8, right=of state] (cand) {Legal candidates\\$m \in \mathcal M$};
+\node[box=orange!15, right=of cand] (ens) {$5\times$ Response ensemble\\$p(r\mid x,m),\ u(x,m)$};
+\node[box=gray!15, above=6mm of ens] (tpl) {Template fallback};
+\node[box=blue!8, right=of ens] (roll) {6.5\,s 2D rollouts\\for each $(m,r)$};
+\node[box=red!12, below=7mm of roll] (filt) {Feasibility \&\\rule filter};
+\node[box=blue!8, left=of filt] (util) {Utility $U(m)$\\(Eq.~\ref{eq:utility})};
+\node[box=green!10, left=of util] (commit) {Commit $m^\star$\\or HoldLine};
+\draw[arr] (state) -- (cand);
+\draw[arr] (cand) -- (ens);
+\draw[arr] (ens) -- (roll);
+\draw[dashedarr] (ens.north) -- node[right,font=\tiny]{OOD} (tpl.south);
+\draw[dashedarr] (tpl.east) -| (roll.north);
+\draw[arr] (roll) -- (filt);
+\draw[arr] (filt) -- (util);
+\draw[arr] (util) -- (commit);
+\end{tikzpicture}
+\caption{Action-conditioned tactical loop executed at 10\,Hz per AI car. Out-of-distribution (OOD) inputs fall back to the hand-set template before trajectory rollouts.}\label{fig:tactical_loop}
+\end{figure}
 
 \paragraph{Rollouts and utility.} For each pair $(m,r)$ both cars are simulated for up to 6.5\,s in 0.1\,s steps with their own speed plans, slipstream, DRS and a limited lateral speed. Each rollout yields the time margin at the next corner exit, the exit-speed difference, the minimum separation and any boundary violation. The expected utility is
 \begin{equation}\label{eq:utility}
 \begin{split}
 U(m) = {} & \sum_{r} p(r\mid x,m)\big[\Delta t_{m,r} + w_v\,\Delta v^\text{exit}_{m,r} + B^\text{setup}_{m,r} - w_\text{risk}\,R_{m,r}\big] \\
-& - C_\text{switch}(m) - C_\text{patience}(m) - \lambda\,u(x),
+& - C_\text{switch}(m) - C_\text{patience}(m) - \lambda_m\,u(x,m),
 \end{split}
 \end{equation}
-where $\Delta t$ is the time margin, $\Delta v^\text{exit}$ the exit-speed advantage ($w_v=0.025$\,s per m\,s$^{-1}$), $B^\text{setup}$ a bonus for setting up the next corner, $R$ a risk term with $w_\text{risk} = 0.65\,(1.25 - 0.65\,\alpha_i)$ for driver aggression $\alpha_i$, $C_\text{switch}=0.045$\,s a plan-change cost, $C_\text{patience}$ a driver-specific bias towards waiting, and $u(x)$ the epistemic uncertainty of the response model. Candidates with a boundary violation or likely contact are rejected. A new manoeuvre replaces the current one only if it is better by a margin; it is then committed until corner exit or time-out, and a car may not swing back within 3\,s on a straight.
+Here $\Delta t_{m,r}$ is the exit time margin (in seconds), $\Delta v^\text{exit}_{m,r}$ is the exit-speed advantage ($w_v=0.025$\,s per m\,s$^{-1}$ on straights and $0.038$\,s per m\,s$^{-1}$ for corner attacks and switchbacks), and $B^\text{setup}_{m,r}=0.025$\,s when a straight-line pass claims the inside lane of a corner within 260\,m (and $0$ otherwise). The risk score $R_{m,r}$ combines clearance below 1.15\,m, track-boundary or overlap-room violations, late braking and tight outside overlap, weighted by $w_\text{risk} = 0.65\,(1.25 - 0.65\,\alpha_i)$ for driver aggression $\alpha_i$. Finally, $C_\text{switch}=0.045$\,s penalises lane changes, $C_\text{patience}(m)\in[0,0.24]$\,s is a driver-trait commitment hurdle (zero for holding the line or following in the tow), and $\lambda_m\,u(x,m)$ penalises active manoeuvres (zero for passive moves, scaled by manoeuvre risk exposure) when response entropy or ensemble Jensen--Shannon divergence is elevated. Candidates with a boundary violation or likely contact are rejected. A new active manoeuvre replaces holding the line only if its utility exceeds holding by $\epsilon=0.01$\,s; it is then committed until corner exit or time-out, and a car may not swing back within 3\,s on a straight.
 
 \paragraph{Style estimation.} The rival's tendencies are a Dirichlet distribution~\cite{murphy2012ml} over the five responses with a neutral prior $\boldsymbol\alpha_0 = (1.8, 1.1, 0.9, 0.7, 0.5)$. Observed responses add recency-weighted counts $\mathbf n$, giving style probabilities $(\boldsymbol\alpha_0+\mathbf n)/(5 + \sum \mathbf n)$. The style is an input to the response model, so the same corner can lead to different decisions against different rivals.
 
@@ -174,7 +207,7 @@ where $\Delta t$ is the time margin, $\Delta v^\text{exit}$ the exit-speed advan
 \begin{itemize}
 \item The \emph{scripted driver} uses hand-written rules: it starts an overtake when the closing speed is high enough, prefers the inside of the next corner, keeps its lane in braking zones, follows the one-move defence rule and merges back only when the line is clear. It makes no prediction.
 \item The \emph{non-interactive lookahead} predicts how long each car needs to reach the next corner exit on its own speed plan and compares lanes by the resulting time margin. It assumes that the rival keeps its lane, so it cannot anticipate a defence.
-\item The \emph{lattice planner}, inspired by sampling planners in autonomous racing~\cite{betz2022survey}, rolls the own car out for 3\,s on seven lateral offsets while the other cars follow their plans. A car ahead limits the own speed, and a lane that cuts in front of a faster car is rejected. The best lane maximises progress minus costs for distance from the line and for switching, with a minimum dwell time of 1\,s. For defence, each lane is scored by how close the attacker can get with its best reply.
+\item The \emph{lattice planner}, inspired by sampling planners in autonomous racing~\cite{betz2022survey}, rolls its own car out for 3\,s on seven lateral offsets while the other cars follow their plans. A car ahead limits its own speed, and a lane that cuts in front of a faster car is rejected. The best lane maximises progress minus costs for distance from the line and for switching, with a minimum dwell time of 1\,s. For defence, each lane is scored by how close the attacker can get with its best reply.
 \end{itemize}
 The world model differs from the lookahead by modelling the rival's \emph{reaction}, and from the lattice by evaluating discrete, rule-checked manoeuvres instead of continuous offsets.
 
@@ -184,21 +217,47 @@ The world model differs from the lookahead by modelling the rival's \emph{reacti
 \begin{equation}
 \hat p = \frac{n_\text{eff}}{n_\text{eff}+k}\,\bar p_\text{recent} + \frac{k}{n_\text{eff}+k}\,p_\text{prior},\qquad k = 3,
 \end{equation}
-where $n_\text{eff}$ is a quality-weighted effective number of laps.
+where $\bar p_\text{recent}$ is the mean normalised clean lap time in the active evidence window, $p_\text{prior}$ is the player's sustained pace prior (defaulting to $1.10$), and $n_\text{eff}$ is the effective clean-lap count (with standalone clean sectors weighted at $0.25$ each).
 
 \paragraph{Prediction models.} The player-pace model (M01) is an ensemble of five networks that predicts the next clean normalised lap time as a Gaussian with mean $\mu$ and variance $\sigma^2$ from 16 inputs (Appendix~\ref{app:features}). Its variance combines the members' aleatoric variance and their disagreement~\cite{lakshminarayanan2017ensembles}. The AI-pace model (M02) gives the AI lap time at difficulty $d$ from monotone tables measured with in-game pace sweeps (Section~\ref{sec:m02results}), interpolated linearly. The gap model (M03) is analytical: $g_{t+1} = g_t + \hat T^\text{player}_{t+1} - \hat T^\text{AI}_{t+1}(d_{t+1})$.
 
-\paragraph{MPC objective.} The planner chooses $\mathbf d = (d_1,\dots,d_H)$ over $H=3$ laps to minimise
+\paragraph{MPC objective.} The challenge pipeline separates prediction, optimisation and authorisation (Fig.~\ref{fig:challenge_loop}). The planner chooses $\mathbf d = (d_1,\dots,d_H)$ over $H=3$ laps to minimise
 \begin{equation}\label{eq:mpc}
 J(\mathbf d) = \sum_{h=1}^{H}\Big[w_p\,e_h^2 + w_s\big(1 + \beta c_h^2\big)(d_h - d_{h-1})^2 + w_c\,c_h^2\,|d_h-d_{h-1}| + w_u\,\frac{U_h}{T_\text{ref}}\Big],
 \end{equation}
-where $e_h$ is the distance of the predicted pace difference $\hat T^\text{AI}_h(d_h) - \hat T^\text{player}_h$ from the target band, $U_h$ the predictive standard deviation, $c_h\in[0,1]$ a caution term from ensemble disagreement, and $w_p=1$, $w_s=12$, $\beta=3.5$, $w_c=12$, $w_u=0.15$. The player chooses one of three bands: relaxed ($+0.40$ to $+1.20$\,s, AI slower), matched ($\pm0.25$\,s) or challenging ($-0.80$ to $-0.20$\,s). The objective has no term for finishing order: the planner targets pace, not a result. Only $d_1$ is proposed (receding horizon~\cite{camacho2007mpc}). Trajectories outside model support are rejected, and a rule-based fallback is used instead.
+Here $e_h$ is the distance in seconds from the predicted pace difference $\hat T^\text{AI}_h(d_h) - \hat T^\text{player}_h$ to the target band (zero inside the band), $d_0$ is the current accepted difficulty, and $U_h$ is the cumulative predictive standard deviation in seconds up to step $h$. The normalised epistemic caution $c_h\in[0,1]$ is derived from M01 ensemble disagreement (capped at the support-gate ceiling $0.06$) and horizon uncertainty (capped at $3.5$\,s). We set $w_p=1$, $w_s=12$, $\beta=3.5$, $w_c=12$ and $w_u=0.15$. The player chooses one of three bands: relaxed ($+0.40$ to $+1.20$\,s, AI slower), matched ($\pm0.25$\,s) or challenging ($-0.80$ to $-0.20$\,s). The objective has no term for finishing order: the planner targets pace, not a result. Only $d_1$ is proposed (receding horizon~\cite{camacho2007mpc}). Trajectories outside model support are rejected, and a rule-based fallback is used instead.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=6mm and 4.5mm]
+\node[box=blue!8] (gate) {Lap quality\\gate};
+\node[box=blue!8, right=of gate] (ev) {5-tier evidence\\\& shrinkage};
+\node[box=violet!12, right=of ev] (mpc) {M01/M02/M03\\+ 3-lap MPC};
+\node[box=gray!15, above=6mm of mpc] (fb) {Rule-based fallback};
+\node[box=red!12, draw=red!70!black, right=of mpc] (gov) {Fairness\\governor};
+\node[box=gray!10, right=of gov] (aud) {Audit log};
+\node[box=gray!10, below=8mm of gate] (qr) {Qualifying\\review};
+\node[box=violet!12, below=8mm of gov] (app) {Single\\applier};
+\node[box=green!10] (drv) at (app -| aud) {AI drivers};
+\draw[arr] (gate) -- (ev);
+\draw[arr] (ev) -- (mpc);
+\draw[dashedarr] (mpc.north) -- node[right,font=\tiny]{unsupported} (fb.south);
+\draw[dashedarr] (fb.east) -| (gov.north);
+\draw[arr] (mpc) -- (gov);
+\draw[arr] (gov) -- (aud);
+\draw[arr, red!70!black] (gov) -- (app);
+\draw[arr, red!70!black] (app) -- (drv);
+\draw[arr] (gate) -- (qr);
+\draw[dashedarr] (qr.east) -| node[pos=0.35, below, font=\tiny, align=center]{profile only\\(no lock write)} (ev.south);
+\end{tikzpicture}
+\caption{Challenge-loop data and authority flow. Only the fairness governor and single applier can write difficulty to AI drivers; qualifying review updates diagnostics and player profiles without a write path to the competitive lock.}\label{fig:challenge_loop}
+\end{figure}
 
 \paragraph{Example.} Consider two players before qualifying. The first skips all practice. The resolver finds no evidence (tier~5), the pace model returns its prior with a wide interval, and the planner proposes the default difficulty. The review screen labels it as a default with an uncertainty of $\pm0.25$ and states that it is not a measurement of skill. The second player drives several clean laps and one lap with a spin. The spin lap is labelled as an incident and ignored; the clean laps give an effective lap count above three, so the shrinkage moves the estimate close to the observed pace, the interval narrows, and the MPC selects the difficulty whose predicted AI pace lies inside the chosen band. In both cases the player can accept the proposal or pick another level, and confirmation sets the lock.
 
 \paragraph{Governor and applier.} The governor is independent of the optimiser (Algorithm~\ref{alg:governor}). It approves, clamps, queues, holds or rejects each proposal and logs a reason. The applier writes only approved configurations and re-checks session, version, expiry and lock before writing, so a proposal queued before a session change cannot be applied after it. 
 
-\paragraph{Qualifying review.} After qualifying, a review classifies the player's lap with the same rules, compares it with the lap time predicted before the session and stores the difference as a diagnostic. A valid lap updates a \emph{single-lap} pace estimate that is kept separate from the \emph{race} pace, so one excellent lap cannot overwrite several clean practice laps. The review has no write path to the race difficulty; it only informs future recommendations.
+\paragraph{Qualifying review.} After qualifying, a review classifies the player's lap with the same rules, compares it with the lap time predicted before the session and stores the difference as a diagnostic. A valid lap updates a \emph{single-lap} pace estimate that is kept separate from the \emph{race} pace, so one excellent lap cannot overwrite several clean practice laps. The review has no write path to the locked competitive race difficulty; it only informs adaptive-training updates and future recommendations once player profiles persist across weekends.
 
 \begin{algorithm}[t]
 \caption{Fairness governor.}\label{alg:governor}
@@ -223,9 +282,9 @@ where $e_h$ is the distance of the predicted pace difference $\hat T^\text{AI}_h
 
 \subsection{Offline Training and Release}\label{sec:offline}
 
-\paragraph{Data and splits.} A Python simulator models three circuits and six player-bot families that differ in pace, noise, learning, incidents and tactics (Appendix~\ref{app:bots}). Two families are held out for testing only. The Unity game adds 5874 recorded AI-versus-AI duels and the pace-sweep lap times. Data is split by run and by family, never by row, and feature normalisation is fitted on the training split and stored inside the network.
+\paragraph{Data and splits.} A Python simulator models three synthetic circuit profiles (Monza-scaled, Silverstone-style and a tight hairpin circuit) and six player-bot families that differ in pace, noise, learning, incidents and tactics (Appendix~\ref{app:bots}). Two families are held out for testing only. The Unity game adds 5874 recorded AI-versus-AI duels and the pace-sweep lap times. Data is split by run and by family, never by row, and feature normalisation is fitted on the training split and stored inside the network.
 
-\paragraph{Network.} Both learned models share one tabular architecture (Fig.~\ref{fig:net}): standardised and clipped features, a periodic embedding~\cite{gorishniy2022embeddings}, a projection to 32 units, residual SwiGLU blocks~\cite{shazeer2020glu} with RMS normalisation~\cite{zhang2019rmsnorm}, and a linear head. A \emph{prior skip} adds a baseline to the output so that the network learns only a correction: the rolling clean pace for M01 and the log style prior for the response model. M01 has two blocks and outputs $(\mu, \log\sigma^2)$; the response model has one block and outputs five logits.
+\paragraph{Network.} Both learned models share one tabular architecture (Fig.~\ref{fig:net}): standardised and clipped features, a periodic embedding~\cite{gorishniy2022embeddings} (two frequencies per input feature), a projection to 32 units, residual SwiGLU blocks~\cite{shazeer2020glu} (feed-forward width 48) with RMS normalisation~\cite{zhang2019rmsnorm}, and a linear head. A \emph{prior skip} adds a baseline to the output so that the network learns only a correction: the rolling clean pace for M01 and the log style prior for the response model. M01 has two blocks and outputs $(\mu, \log\sigma^2)$ (12\,258 parameters per member across 16 inputs); the response model has one block and outputs five logits (8\,562 parameters per member across 22 inputs).
 
 \begin{figure}[t]
 \centering
@@ -243,4 +302,4 @@ where $e_h$ is the distance of the predicted pace difference $\hat T^\text{AI}_h
 \caption{Tabular residual network shared by the player-pace model and the response model. Each ensemble has five members.}\label{fig:net}
 \end{figure}
 
-\paragraph{Training and release.} Each member is trained on a bootstrap sample of training runs with AdamW~\cite{loshchilov2019adamw} and cosine decay~\cite{loshchilov2017sgdr}. M01 minimises Gaussian negative log-likelihood~\cite{nix1994meanvar} with an extra multi-step term (60 epochs, learning rate $2.4\times10^{-3}$, batch 128); its variance is then scaled by 1.395 so that 90\% intervals cover 90\% of validation outcomes, in the spirit of conformal calibration~\cite{angelopoulos2021conformal}. The response model minimises re-weighted cross-entropy (28 epochs, learning rate $1.2\times10^{-3}$, batch 256); its fitted temperature~\cite{guo2017calibration} is $T=1.0$. A model enters the game only if it passes twelve automated gates, including: better likelihood than the baseline, calibration error at most 0.08, higher disagreement on held-out families, agreement with the exported files to within $10^{-5}$, bounded latency, and monotone AI pace in difficulty. Otherwise the previous model is kept.
+\paragraph{Training and release.} Each member is trained on a bootstrap sample of training runs with AdamW~\cite{loshchilov2019adamw} and cosine decay~\cite{loshchilov2017sgdr}. M01 minimises annealed $\beta$-Gaussian negative log-likelihood~\cite{nix1994meanvar,seitzer2022betanll} ($\beta$ annealed from 0.50 to 0.35) plus a smooth-$L_1$ mean term, an autoregressive three-step rollout loss (weight 0.65) and an out-of-support boundary prior (60 epochs, learning rate $2.4\times10^{-3}$, batch 128); its variance is then scaled by 1.395 so that 90\% intervals cover 90\% of validation outcomes, in the spirit of conformal calibration~\cite{angelopoulos2021conformal}. The response model minimises domain- and inverse-square-root class-reweighted cross-entropy (Unity domain share 0.14, maximum class boost 4.5; 28 epochs, learning rate $1.2\times10^{-3}$, batch 256); its fitted temperature~\cite{guo2017calibration} is $T=1.0$. A model enters the game only if it passes twelve automated gates, including: better likelihood than the baseline, calibration error at most 0.08, higher disagreement on held-out families, agreement with the exported files to within $10^{-5}$, bounded latency, and monotone AI pace in difficulty. Otherwise the previous model is kept.
