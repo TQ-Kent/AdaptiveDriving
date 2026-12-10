@@ -3,11 +3,11 @@
 \contentsline {figure}{\numberline {3}{\ignorespaces Driving pipeline of one AI car. Difficulty enters only through the pace mapper; the safety filter can only reduce throttle or add braking.}}{14}{figure.caption.17}%
 \contentsline {figure}{\numberline {4}{\ignorespaces Tabular residual network shared by the player-pace model and the response model. Each ensemble has five members.}}{19}{figure.caption.33}%
 \contentsline {figure}{\numberline {5}{\ignorespaces Main runtime components. The red arrow is the only path that writes difficulty to the AI drivers.}}{20}{figure.caption.36}%
-\contentsline {figure}{\numberline {6}{\ignorespaces Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle on the right was later removed.}}{21}{figure.caption.41}%
+\contentsline {figure}{\numberline {6}{\ignorespaces Main menu with the race weekend overview.}}{22}{figure.caption.41}%
 \contentsline {figure}{\numberline {7}{\ignorespaces Weekend hub before the first practice session (left) and race start with the start lights (right).}}{22}{figure.caption.42}%
-\contentsline {figure}{\numberline {8}{\ignorespaces Pre-qualifying review after skipping all practice (left) and weekend hub after the race (right).}}{22}{figure.caption.43}%
+\contentsline {figure}{\numberline {8}{\ignorespaces Pre-qualifying review after skipping all practice (left) and weekend hub after the race (right).}}{23}{figure.caption.43}%
 \contentsline {figure}{\numberline {9}{\ignorespaces Race view with timing tower and minimap (left), and in-race visuals (right).}}{23}{figure.caption.44}%
-\contentsline {figure}{\numberline {10}{\ignorespaces Top views of the Hanoi-style street circuit (left) and the oval (right).}}{23}{figure.caption.45}%
+\contentsline {figure}{\numberline {10}{\ignorespaces Top views of the Hanoi-style street circuit (left) and the oval (right).}}{24}{figure.caption.45}%
 \contentsline {figure}{\numberline {11}{\ignorespaces Multi-step forecast error of the player-pace model (232 held-out sequences).}}{25}{figure.caption.54}%
 \contentsline {figure}{\numberline {12}{\ignorespaces Clean pass, clean defence and contact rates of the four tactical drivers (WM: world model).}}{26}{figure.caption.58}%
 \contentsline {figure}{\numberline {13}{\ignorespaces Pace-band error in competitive mode by amount of clean player evidence.}}{27}{figure.caption.60}%

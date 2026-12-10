@@ -488,26 +488,26 @@ Underfull \hbox (badness 2020) in paragraph at lines 73--74
  [2]) (main.lof) (main.lot [3]) [4] (sections/abbreviations.tex [5])
 (sections/01_introduction.tex [6]) (sections/02_related_work.tex [7])
 (sections/03_objectives.tex [8] [9]) (sections/04_teamwork.tex [10]
-Underfull \hbox (badness 1571) in paragraph at lines 53--53
+Underfull \hbox (badness 1571) in paragraph at lines 51--51
 []|\T1/cmr/m/n/7 Hold, de-fend and back-out
 
-Underfull \hbox (badness 10000) in paragraph at lines 53--53
+Underfull \hbox (badness 10000) in paragraph at lines 51--51
 []|\T1/cmr/m/n/7 Pace sweeps, player-pace
 
-Underfull \hbox (badness 10000) in paragraph at lines 53--53
+Underfull \hbox (badness 10000) in paragraph at lines 51--51
 []|\T1/cmr/m/n/7 Calibration matches the
 ) (sections/05_approach.tex [11] [12] [13 <./figures/adaptracing_summary.png>]
-[14] [15] [16] [17]
+[14] [15] [16] [17] [18]
 Overfull \hbox (3.11255pt too wide) in paragraph at lines 242--243
  [][] 
-[18]) (sections/06_implementation.tex [19] [20] [21 <./figures/menu_home.png (P
-NG copy)> <./figures/menu_tab2.png (PNG copy)>]) (sections/07_results.tex
-[22 <./figures/hub_fp1.png (PNG copy)> <./figures/race_lights.png (PNG copy)> <
-./figures/hub_review.png (PNG copy)> <./figures/hub_complete.png (PNG copy)>]
-[23 <./figures/race_hud.png (PNG copy)> <./figures/fx_race.png (PNG copy)> <./f
-igures/top_HanoiCircuitScene.png (PNG copy)> <./figures/top_OvalCircuitScene.pn
-g (PNG copy)>] [24] [25] [26] [27] [28] [29]) (sections/08_conclusion.tex
-[30]) (main.bbl [31] [32]) (sections/appendix.tex
+) (sections/06_implementation.tex [19] [20] [21]) (sections/07_results.tex
+[22 <./figures/menu_home.png (PNG copy)> <./figures/hub_fp1.png (PNG copy)> <./
+figures/race_lights.png (PNG copy)>] [23 <./figures/hub_review.png (PNG copy)> 
+<./figures/hub_complete.png (PNG copy)> <./figures/race_hud.png (PNG copy)> <./
+figures/fx_race.png (PNG copy)>] [24 <./figures/top_HanoiCircuitScene.png (PNG 
+copy)> <./figures/top_OvalCircuitScene.png (PNG copy)>] [25] [26] [27] [28]
+[29]) (sections/08_conclusion.tex [30]) (main.bbl [31] [32])
+(sections/appendix.tex
 pdfTeX warning (ext4): destination with the same identifier (name{section.1}) h
 as been already used, duplicate ignored
 <to be read again> 
@@ -569,6 +569,6 @@ novo/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy7.pfb><C:
 9.pfb><C:/Users/Lenovo/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfont
 s/symbols/msam10.pfb><C:/Users/Lenovo/AppData/Local/Programs/MiKTeX/fonts/type1
 /public/amsfonts/symbols/msam7.pfb>
-Output written on main.pdf (34 pages, 3863111 bytes).
+Output written on main.pdf (34 pages, 3557255 bytes).
 Transcript written on main.log.
 pdflatex: major issue: So far, you have not checked for MiKTeX updates.

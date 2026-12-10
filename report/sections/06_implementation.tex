@@ -24,7 +24,7 @@ UI and camera & Start-up, menus, head-up display, minimap, cameras, post-process
 \end{tabularx}
 \end{table}
 
-Figure~\ref{fig:classes} shows the main components. A start-up manager selects the session and spawns the AI field. The race manager owns timing and results and creates the adaptation services for each session. Each AI car has one driver that produces a command for the shared car model, exactly as the input device does for the human player.
+Figure~\ref{fig:classes} shows the main components. A start-up manager selects the session and spawns the AI opponents. The race manager owns timing and results and creates the adaptation services for each session. Each AI car has one driver that produces a command for the shared car model, exactly as the input device does for the human player.
 
 \begin{figure}[t]
 \centering
@@ -82,9 +82,8 @@ The menus and head-up display use a broadcast-style theme. The main menu (Fig.~\
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.49\textwidth]{figures/menu_home.png}\hfill
-\includegraphics[width=0.49\textwidth]{figures/menu_tab2.png}
-\caption{Main menu (left) and research and settings panel (right). The ``Fun mode'' toggle on the right was later removed.}\label{fig:menu}
+\includegraphics[width=0.7\textwidth]{figures/menu_home.png}
+\caption{Main menu with the race weekend overview.}\label{fig:menu}
 \end{figure}
 
 The pre-qualifying review (Fig.~\ref{fig:review}, left) is the key screen for fairness. It shows the evidence source, the number of clean laps, the recommended challenge with its uncertainty and four manual levels. In the example all practice was skipped: the review labels the recommendation as a default with high uncertainty and states that it is not a measurement of skill. The weekend hub (Fig.~\ref{fig:review}, right) shows skipped practice as skipped, not as slow pace. Practice sessions (Fig.~\ref{fig:practice}, left) can be run, ended early or skipped; a lap that is unfinished when the player ends a session is stored as incomplete. Races start from standing with five start lights (Fig.~\ref{fig:practice}, right).

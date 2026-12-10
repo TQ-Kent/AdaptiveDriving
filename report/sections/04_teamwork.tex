@@ -31,11 +31,9 @@ Problems found in play-tests were collected in a shared list in the repository, 
 
 \subsection{Ideation and Timeline}\label{sec:ideation}
 
-Three adaptation concepts were compared. Rubber-banding was rejected because it breaks the shared rules. End-to-end RL drivers with a difficulty input were rejected because of training cost, weak controllability and poor auditability. Conventional drivers with a predictive difficulty planner were chosen because they are interpretable and can be validated offline. The first specification fixed the weekend structure, the competitive lock and the governor--applier authority. During implementation it became clear that a fair, locked difficulty makes races less dramatic unless the AI races more cleverly on its own. A revision therefore added the second loop, the tactical world model, which may learn a rival's habits during a race but never touches difficulty.
-
 The project ran from 17 November to 9 December 2026 in seven phases, each with an exit gate (Table~\ref{tab:phases}).
 
-\begin{table}[!t]
+\begin{table}[H]
 \caption{Development phases, exit gates and merge dates.}\label{tab:phases}
 \centering\scriptsize
 \begin{tabularx}{\textwidth}{@{}l X X l@{}}
@@ -52,3 +50,5 @@ Phase & Build & Exit gate & Merged \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+Three adaptation concepts were compared. Rubber-banding was rejected because it breaks the shared rules. End-to-end RL drivers with a difficulty input were rejected because of training cost, weak controllability and poor auditability. Conventional drivers with a predictive difficulty planner were chosen because they are interpretable and can be validated offline. The first specification fixed the weekend structure, the competitive lock and the governor--applier authority. During implementation it became clear that a fair, locked difficulty makes races less dramatic unless the AI races more cleverly on its own. A revision therefore added the second loop, the tactical world model, which may learn a rival's habits during a race but never touches difficulty.

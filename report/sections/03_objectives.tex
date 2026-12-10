@@ -2,7 +2,7 @@
 
 \subsection{Problem Description}
 
-The game simulates a race weekend for one human player and up to 21 AI opponents. Each AI driver $i$ has a fixed identity with a name, a skill offset $s_i$ and tactical traits (aggression, late braking, defending, patience). A single difficulty $d\in[0,1]$ sets how hard the AI field pushes. The problem has two parts.
+The game simulates a race weekend for one human player and up to 21 AI opponents. Each AI driver $i$ has a fixed identity with a name, a skill offset $s_i$ and tactical traits (aggression, late braking, defending, patience). A single difficulty $d\in[0,1]$ sets how hard the AI opponents push. The problem has two parts.
 
 \paragraph{Challenge selection.} Before competitive qualifying, choose $d$ so that the expected AI lap time lies in a target band around the player's predicted clean lap time. The player may have driven no, few or many practice laps, some with crashes, traffic or track-limit violations. Once confirmed, $d$ must not change during qualifying or the race. In an optional \emph{adaptive training} mode, $d$ may change at the player's lap boundaries by at most $0.02$ per lap.
 

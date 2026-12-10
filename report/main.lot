@@ -1,14 +1,14 @@
 \contentsline {table}{\numberline {1}{\ignorespaces Qualitative comparison of adaptation approaches (own summary of the cited works). \text {$\mathsurround \z@ \mathchar "458$}{} = present, -- = absent, ($\cdot $) = partly.}}{8}{table.caption.7}%
 \contentsline {table}{\numberline {2}{\ignorespaces Main responsibilities of the team members.}}{10}{table.caption.10}%
-\contentsline {table}{\numberline {3}{\ignorespaces Development phases, exit gates and merge dates.}}{12}{table.caption.12}%
+\contentsline {table}{\numberline {3}{\ignorespaces Development phases, exit gates and merge dates.}}{11}{table.caption.12}%
 \contentsline {table}{\numberline {4}{\ignorespaces Inputs and outputs of the AI subsystems.}}{12}{table.caption.13}%
 \contentsline {table}{\numberline {5}{\ignorespaces Simplified sporting rules, applied identically to human and AI cars.}}{14}{table.caption.16}%
-\contentsline {table}{\numberline {6}{\ignorespaces Runtime code organisation.}}{19}{table.caption.35}%
+\contentsline {table}{\numberline {6}{\ignorespaces Runtime code organisation.}}{20}{table.caption.35}%
 \contentsline {table}{\numberline {7}{\ignorespaces Technology stack.}}{23}{table.caption.46}%
 \contentsline {table}{\numberline {8}{\ignorespaces Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE).}}{24}{table.caption.51}%
-\contentsline {table}{\numberline {9}{\ignorespaces Player-pace model M01 on 2088 held-out laps.}}{24}{table.caption.53}%
-\contentsline {table}{\numberline {10}{\ignorespaces M01 accuracy by amount of clean evidence.}}{24}{table.caption.55}%
-\contentsline {table}{\numberline {11}{\ignorespaces Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}}{25}{table.caption.57}%
+\contentsline {table}{\numberline {9}{\ignorespaces Player-pace model M01 on 2088 held-out laps.}}{25}{table.caption.53}%
+\contentsline {table}{\numberline {10}{\ignorespaces M01 accuracy by amount of clean evidence.}}{25}{table.caption.55}%
+\contentsline {table}{\numberline {11}{\ignorespaces Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}}{26}{table.caption.57}%
 \contentsline {table}{\numberline {12}{\ignorespaces Pace-band error (s per lap) of the challenge planners by amount of player evidence (simulator, 3 circuits $\times $ 6 bot families).}}{26}{table.caption.59}%
 \contentsline {table}{\numberline {13}{\ignorespaces Unity race experiments (22 AI cars, highest difficulty, 3 laps, 3 races per row). Values per race.}}{28}{table.caption.62}%
 \contentsline {table}{\numberline {14}{\ignorespaces Input features of the two learned models.}}{34}{table.caption.70}%
