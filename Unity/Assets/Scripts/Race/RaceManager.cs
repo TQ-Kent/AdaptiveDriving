@@ -50,7 +50,7 @@ namespace F1Racing.Race
             Laps = 5;
             DifficultyIndex = 3;
             Opponents = MaxOpponents;
-            HumanPlayer = false;
+            HumanPlayer = !Application.isEditor; // the built game is for playing; editor test scripts expect AI-only
             ShowRacingLine = false;
             ShowTacticalDebug = false;
             SkipMenu = false;

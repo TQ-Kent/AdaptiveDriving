@@ -118,6 +118,8 @@ namespace F1Racing.UI
             if (GUI.Button(new Rect(x, by, bw, 46f), "QUICK RACE", _tab == MenuTab.QuickRace ? T.ChipOn : T.Button)) _tab = MenuTab.QuickRace;
             by += 56f;
             if (GUI.Button(new Rect(x, by, bw, 46f), "RESEARCH & SETTINGS", _tab == MenuTab.Research ? T.ChipOn : T.Button)) _tab = MenuTab.Research;
+            by += 56f;
+            if (!Application.isEditor && GUI.Button(new Rect(x, by, bw, 46f), "EXIT GAME", T.Button)) Application.Quit();
 
             float px = x + bw + 50f, pw = Mathf.Min(640f, Screen.width - px - 50f);
             Rect panel = new Rect(px, y + 150f, pw, Mathf.Min(560f, Screen.height - y - 210f));
