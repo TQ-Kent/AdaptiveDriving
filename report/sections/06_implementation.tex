@@ -2,7 +2,7 @@
 
 \subsection{Architecture}
 
-The game is a Unity~6 project with the Universal Render Pipeline. The runtime code (about 15\,200 lines of C\# in 50 files) is organised by the responsibility groups of the specification (Table~\ref{tab:modules}); editor tools and self-checks (about 3\,700 lines) are kept separate and are not shipped.
+The game is a Unity~6 project with the Universal Render Pipeline. The runtime code (about 15\,200 lines of C\# in 50 files) is organised by the responsibility groups of the specification (Table~\ref{tab:modules}); editor tools and self-checks (about 3\,700 lines) are kept separate and are not shipped. The shipped standalone build (\nolinkurl{Build/AdaptiveF1.exe}, Windows x86\_64 with \nolinkurl{UnityPlayer.dll}, Mono runtime, Direct3D~12 and Burst) packages all three circuits and the JSON model manifests under \nolinkurl{AdaptiveF1_Data/StreamingAssets/AIModels/}, so the game runs without the Unity editor or Python.
 
 \begin{table}[tbp]
 \caption{Runtime code organisation.}\label{tab:modules}
@@ -140,7 +140,7 @@ The menus and head-up display use a broadcast-style theme. The main menu (Fig.~\
 \caption{Main menu with the race weekend overview.}\label{fig:menu}
 \end{figure}
 
-The pre-qualifying review (Fig.~\ref{fig:review}, left) is the key screen for fairness. It shows the evidence source, the number of clean laps, the recommended challenge with its uncertainty and four manual levels. In the example all practice was skipped: the review labels the recommendation as a default with high uncertainty and states that it is not a measurement of skill. The weekend hub (Fig.~\ref{fig:review}, right) shows skipped practice as skipped, not as slow pace. Practice sessions (Fig.~\ref{fig:practice}, left) can be run, ended early or skipped; a lap that is unfinished when the player ends a session is stored as incomplete. Races start from standing with five start lights (Fig.~\ref{fig:practice}, right).
+Practice sessions (Fig.~\ref{fig:practice}, left) can be run, ended early or skipped; any lap unfinished when the player ends a session is stored as incomplete. Before qualifying, the pre-qualifying review (Fig.~\ref{fig:review}, left) serves as the key fairness check, showing the evidence source, the clean-lap count, the recommended challenge with its uncertainty and four manual levels. When all practice has been skipped, as in that example, the review labels the recommendation as a default with high uncertainty rather than a skill measurement, and the weekend hub (Fig.~\ref{fig:review}, right) displays skipped practice as skipped rather than slow pace. Races then begin from a standing start governed by five start lights (Fig.~\ref{fig:practice}, right).
 
 \begin{figure}[t]
 \centering
@@ -185,7 +185,8 @@ Area & Tools \\
 \midrule
 Game engine & Unity 6, Universal Render Pipeline, PhysX wheel colliders~\cite{unity6docs} \\
 Game code & C\# \\
-Training & Python 3.11, PyTorch~\cite{paszke2019pytorch}, NumPy, scikit-learn~\cite{pedregosa2011sklearn} \\
+Standalone build & Windows x86\_64 (\nolinkurl{Build/AdaptiveF1.exe}), \nolinkurl{UnityPlayer.dll}, Mono runtime, Direct3D~12, Burst \\
+Training & Python 3.13, PyTorch~\cite{paszke2019pytorch}, NumPy, scikit-learn~\cite{pedregosa2011sklearn} \\
 Model exchange & JSON for the game; ONNX~\cite{onnx} for parity tests \\
 Tooling & Git, GitHub, Git LFS; editor self-checks; batch race scripts; Claude Code~\cite{anthropic2026claudecode} \\
 Report & \LaTeX{} with the Springer LNCS class \\

@@ -1,17 +1,18 @@
 \section{Reproducing the Results}\label{app:repro}
 
-The repository contains the Unity project, the Python training and evaluation code, and the design documents.
+The repository contains a pre-built Windows executable (\nolinkurl{Build/}), the Unity project (\nolinkurl{Unity/}), the Python training and evaluation code (\nolinkurl{Python/}), and the design documents.
 \begin{itemize}
-\item \textbf{Game.} Open \texttt{Unity/} in Unity~6 (\texttt{6000.6.9f1}), open \texttt{Assets/Scenes/F1CircuitScene.unity}, and press Play. The player drives with \texttt{WASD}; \texttt{Shift} toggles DRS, \texttt{R} resets the car, \texttt{L} shows the racing line and \texttt{T} shows the tactical debug view.
+\item \textbf{Standalone Windows build.} Run \nolinkurl{Build/AdaptiveF1.exe} directly on Windows x86\_64 (no Unity editor or Python installation required); keep the executable together with its sibling runtime files and directories (\nolinkurl{UnityPlayer.dll}, \nolinkurl{AdaptiveF1_Data/}, \nolinkurl{MonoBleedingEdge/}, \nolinkurl{D3D12/}, \nolinkurl{dstorage.dll}, \nolinkurl{dstoragecore.dll}). All three circuits and the neural model manifests (\nolinkurl{Build/AdaptiveF1_Data/StreamingAssets/AIModels/}) are self-contained. The player drives with \texttt{WASD}; \texttt{Shift} toggles DRS, \texttt{R} resets the car, \texttt{L} shows the racing line and \texttt{T} shows the tactical debug view.
+\item \textbf{Unity editor.} To inspect or modify the project from source, open \nolinkurl{Unity/} in Unity~6 (\texttt{6000.6.9f1}), open \nolinkurl{Assets/Scenes/F1CircuitScene.unity}, and press Play.
 \item \textbf{Acceptance checks.} Run \texttt{Tools > Run Seam Self-Check} and \texttt{Tools > AI > Verify Neural Model Parity (T07)} from the Unity editor menu; results print to the console.
-\item \textbf{Pace calibration.} Run \texttt{Tools > AI > Run Pace Sweep} from the editor menu to drive the AI at five difficulty levels and write the measured lap times to \texttt{Python/calibration/ai\_pace\_sweep.csv}.
-\item \textbf{Training and release.} Install dependencies with \texttt{pip install -r Python/requirements.txt}, run the Python unit tests with \texttt{pytest Python/tests}, and from \texttt{Python/} run \texttt{python -m training.release\_gate} to train both ensembles, run the twelve release gates and write \texttt{Python/artifacts/release\_gate\_report.json}.
-\item \textbf{Simulator benchmarks.} From \texttt{Python/}, run \texttt{python -m evaluation.evaluate\_all} to execute the tactical and challenge-planner comparisons of Section~\ref{sec:results} and write \texttt{Python/evaluation/evaluation\_report.md}.
-\item \textbf{Per-run and statistical exports.} From \texttt{Python/}, run \texttt{python -m evaluation.export\_per\_run\_outputs} to export the exact per-run outputs behind Tables~\ref{tab:tactics}, \ref{tab:planners} and \ref{tab:multiseed}: \texttt{per\_run\_challenge\_results.csv} (1\,728 rows across 216 paired weekends per planner and mode), \texttt{per\_seed\_tactical\_results.csv} (5 seeds, 5\,400 duels, plus per-family breakdown) and \texttt{statistical\_summary.json}.
-\item \textbf{Race logs.} Every Unity race writes \texttt{Unity/Logs/race\_log.txt} and \texttt{Unity/Logs/ai\_telemetry.csv}.
+\item \textbf{Pace calibration.} Run \texttt{Tools > AI > Run Pace Sweep} from the editor menu to drive the AI at five difficulty levels and write the measured lap times to \nolinkurl{Python/calibration/ai_pace_sweep.csv}.
+\item \textbf{Training and release.} Install dependencies with \texttt{pip install -r} \nolinkurl{Python/requirements.txt}, run the Python unit tests with \texttt{pytest} \nolinkurl{Python/tests}, and from \nolinkurl{Python/} run \texttt{python -m} \nolinkurl{training.release_gate} to train both ensembles, run the twelve release gates and write \nolinkurl{Python/artifacts/release_gate_report.json}.
+\item \textbf{Simulator benchmarks.} From \nolinkurl{Python/}, run \texttt{python -m} \nolinkurl{evaluation.evaluate_all} to execute the tactical and challenge-planner comparisons of Section~\ref{sec:results} and write \nolinkurl{Python/evaluation/evaluation_report.md}.
+\item \textbf{Per-run and statistical exports.} From \nolinkurl{Python/}, run \texttt{python -m} \nolinkurl{evaluation.export_per_run_outputs} to export the exact per-run outputs behind Tables~\ref{tab:tactics}, \ref{tab:planners} and \ref{tab:multiseed}: \nolinkurl{per_run_challenge_results.csv} (1\,728 rows across 216 paired weekends per planner and mode), \nolinkurl{per_seed_tactical_results.csv} (5 seeds, 5\,400 duels, plus per-family breakdown) and \nolinkurl{statistical_summary.json}.
+\item \textbf{Race logs.} Every race writes \nolinkurl{race_log.txt}, \nolinkurl{ai_telemetry.csv}, \nolinkurl{tactical_encounters.csv} and \nolinkurl{player_input.csv} under \nolinkurl{Build/Logs/} (standalone build) or \nolinkurl{Unity/Logs/} (editor).
 \end{itemize}
 
-Table~\ref{tab:provenance} pins the build revisions, software stack, random seeds and SHA-256 digests of the deployed model manifests (identical across \texttt{Python/artifacts/} and \texttt{Unity/Assets/StreamingAssets/AIModels/}). Table~\ref{tab:multiseed} reports the five-seed tactical driver comparison supporting Section~\ref{sec:results}.
+Table~\ref{tab:provenance} pins the build revisions, software stack, random seeds and SHA-256 digests of the deployed model manifests (identical across \nolinkurl{Python/artifacts/}, \nolinkurl{Unity/Assets/StreamingAssets/AIModels/} and \nolinkurl{Build/AdaptiveF1_Data/StreamingAssets/AIModels/}). Table~\ref{tab:multiseed} reports the five-seed tactical driver comparison supporting Section~\ref{sec:results}.
 
 \begin{table}[tbp]
 \caption{Pinned build revisions, environment, deterministic seeds and model-artifact SHA-256 prefixes.}\label{tab:provenance}
@@ -22,12 +23,14 @@ Item & Value / Digest \\
 \midrule
 Codebase commit & \texttt{a4b3c7f} (final code release; driver \texttt{v1.2-acwm}) \\
 Unity editor & \texttt{6000.6.9f1 (8c45277fb9c5)}, Universal Render Pipeline \\
+Standalone build & \nolinkurl{Build/AdaptiveF1.exe} (Windows x86\_64, Mono, D3D12, Burst; 3 circuits, 114.2\,MiB; GUID \texttt{2b4dfbffceae436d...}) \\
+Build binaries & \nolinkurl{AdaptiveF1.exe}: \texttt{64c123d06925c949...}; \nolinkurl{UnityPlayer.dll}: \texttt{778d96b90e735c2b...} \\
 Python stack & Python 3.13.1, PyTorch 2.11.0+cpu, NumPy 2.2.3, scikit-learn 1.9.0, ONNX 1.18.0, ONNX Runtime 1.22.0 \\
 Training seeds & Tactical ensemble: \texttt{42}; M01 ensemble: \texttt{101}; M02 calibration: \texttt{202} \\
 Evaluation seeds & Tactical duels: \texttt{77} (robustness: \texttt{77--81}); challenge: \texttt{303}; bootstrap: \texttt{0}; permutation: \texttt{1} \\
-\texttt{tactical\_response\_manifest.json} & \texttt{fe1b677174f893f7...} (v2.0.0, schema 2; matches ONNX/JSON parity) \\
-\texttt{m01\_pace\_ensemble\_manifest.json} & \texttt{bb833052baa9c8a1...} (v2.0.0, schema 2; \texttt{variance\_scale=1.395}) \\
-\texttt{m02\_pace\_table.json} & \texttt{37eb9820ad6d020f...} (6 calibrated tables; 5 Unity sweep levels) \\
+Tactical manifest & \nolinkurl{tactical_response_manifest.json}: \texttt{fe1b677174f893f7...} (v2.0.0, schema 2; matches ONNX/JSON parity) \\
+M01 manifest & \nolinkurl{m01_pace_ensemble_manifest.json}: \texttt{bb833052baa9c8a1...} (v2.0.0, schema 2; \nolinkurl{variance_scale=1.395}) \\
+M02 table & \nolinkurl{m02_pace_table.json}: \texttt{37eb9820ad6d020f...} (6 calibrated tables; 5 Unity sweep levels) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -68,6 +71,7 @@ Tactical response (22) & rival ahead or behind; gap; own speed; rival speed; clo
 \end{tabularx}
 \end{table}
 
+\clearpage
 \section{Simulated Player-Bot Families}\label{app:bots}
 
 Table~\ref{tab:bots} gives the main parameters of the six simulated player families.

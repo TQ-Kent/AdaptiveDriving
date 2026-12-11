@@ -178,7 +178,7 @@ where $\gamma$ scales the planner's nominal lateral-grip reference ($1.6\,g$, a 
 \begin{equation}\label{eq:utility}
 \begin{split}
 U(m) = {} & \sum_{r} p(r\mid x,m)\big[\Delta t_{m,r} + w_v\,\Delta v^\text{exit}_{m,r} + B^\text{setup}_{m,r} - w_\text{risk}\,R_{m,r}\big] \\
-& - C_\text{switch}(m) - C_\text{patience}(m) - \lambda_m\,u(x,m),
+& - C_\text{switch}(m) - C_\text{patience}(m) - \lambda_m\,u(x,m).
 \end{split}
 \end{equation}
 Here $\Delta t_{m,r}$ is the exit time margin (in seconds), $\Delta v^\text{exit}_{m,r}$ is the exit-speed advantage ($w_v=0.025$\,s per m\,s$^{-1}$ on straights and $0.038$\,s per m\,s$^{-1}$ for corner attacks and switchbacks), and $B^\text{setup}_{m,r}=0.025$\,s when a straight-line pass claims the inside lane of a corner within 260\,m (and $0$ otherwise). The risk score $R_{m,r}$ combines clearance below 1.15\,m, track-boundary or overlap-room violations, late braking and tight outside overlap, weighted by $w_\text{risk} = 0.65\,(1.25 - 0.65\,\alpha_i)$ for driver aggression $\alpha_i$. Finally, $C_\text{switch}=0.045$\,s penalises lane changes, $C_\text{patience}(m)\in[0,0.24]$\,s is a driver-trait commitment hurdle (zero for holding the line or following in the tow), and $\lambda_m\,u(x,m)$ penalises active manoeuvres (zero for passive moves, scaled by manoeuvre risk exposure) when response entropy or ensemble Jensen--Shannon divergence is elevated. Candidates with a boundary violation or likely contact are rejected. A new active manoeuvre replaces holding the line only if its utility exceeds holding by $\epsilon=0.01$\,s; it is then committed until corner exit or time-out, and a car may not swing back within 3\,s on a straight.
@@ -223,7 +223,7 @@ where $\bar p_\text{recent}$ is the mean normalised clean lap time in the active
 
 \paragraph{MPC objective.} The challenge pipeline separates prediction, optimisation and authorisation (Fig.~\ref{fig:challenge_loop}). The planner chooses $\mathbf d = (d_1,\dots,d_H)$ over $H=3$ laps to minimise
 \begin{equation}\label{eq:mpc}
-J(\mathbf d) = \sum_{h=1}^{H}\Big[w_p\,e_h^2 + w_s\big(1 + \beta c_h^2\big)(d_h - d_{h-1})^2 + w_c\,c_h^2\,|d_h-d_{h-1}| + w_u\,\frac{U_h}{T_\text{ref}}\Big],
+J(\mathbf d) = \sum_{h=1}^{H}\Big[w_p\,e_h^2 + w_s\big(1 + \beta c_h^2\big)(d_h - d_{h-1})^2 + w_c\,c_h^2\,|d_h-d_{h-1}| + w_u\,\frac{U_h}{T_\text{ref}}\Big].
 \end{equation}
 Here $e_h$ is the distance in seconds from the predicted pace difference $\hat T^\text{AI}_h(d_h) - \hat T^\text{player}_h$ to the target band (zero inside the band), $d_0$ is the current accepted difficulty, and $U_h$ is the cumulative predictive standard deviation in seconds up to step $h$. The normalised epistemic caution $c_h\in[0,1]$ is derived from M01 ensemble disagreement (capped at the support-gate ceiling $0.06$) and horizon uncertainty (capped at $3.5$\,s). We set $w_p=1$, $w_s=12$, $\beta=3.5$, $w_c=12$ and $w_u=0.15$. The player chooses one of three bands: relaxed ($+0.40$ to $+1.20$\,s, AI slower), matched ($\pm0.25$\,s) or challenging ($-0.80$ to $-0.20$\,s). The objective has no term for finishing order: the planner targets pace, not a result. Only $d_1$ is proposed (receding horizon~\cite{camacho2007mpc}). Trajectories outside model support are rejected, and a rule-based fallback is used instead.
 

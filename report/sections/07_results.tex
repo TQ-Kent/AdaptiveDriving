@@ -80,6 +80,7 @@ $>3$ & 1081 & \textbf{0.0211} & 0.0281 & 0.0248 & 0.873 \\
   xticklabel style={font=\tiny, rotate=25, anchor=east},
   tick label style={font=\scriptsize}, label style={font=\scriptsize},
   nodes near coords, every node near coord/.append style={font=\tiny},
+  /pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=1,
   enlarge x limits=0.15, grid=major, grid style={gray!20}]
 \addplot[fill=teal!60] coordinates {(Hold,41.4) (Defend,60.5) (LateBrk,60.3) (Switch,53.0) (Yield,2.7)};
 \end{axis}
@@ -188,7 +189,9 @@ Three planners are compared (Table~\ref{tab:planners}): a fixed default difficul
 \centering\scriptsize
 \begin{tabular}{@{}llccccrr@{}}
 \toprule
-Mode & Planner & Mean [95\% CI] & 0 laps & 1--3 laps & $>3$ laps & Changes & Viol. \\
+& & & \multicolumn{3}{c}{By clean laps} & & \\
+\cmidrule(lr){4-6}
+Mode & Planner & Mean [95\% CI] & 0 & 1--3 & $>3$ & Changes & Viol. \\
 \midrule
 \multirow{4}{*}{Competitive} & Fixed default & 2.450 [2.22, 2.69] & 2.712 & 2.409 & 2.255 & 0 & 0 \\
 & Rule-based & 1.968 [1.78, 2.17] & 2.712 & 1.860 & 1.404 & 0 & 0 \\
@@ -203,7 +206,7 @@ Mode & Planner & Mean [95\% CI] & 0 laps & 1--3 laps & $>3$ laps & Changes & Vio
 \end{tabular}
 \end{table}
 
-In competitive mode, paired comparisons across all $N=216$ weekends show that predictive MPC lowers pace-band error by $0.418$\,s against the rule-based planner (95\% CI $[-0.512, -0.331]$\,s, paired $t=-8.98$, permutation $p<10^{-4}$; $-0.614$\,s when clean practice exists, and $-0.267$\,s, $[-0.394, -0.148]$\,s, on the two held-out bot families) and by $0.901$\,s against the fixed default ($[-1.081, -0.728]$\,s, $t=-9.82$, $p<10^{-4}$). An ablation removing additive personalisation (\emph{MPC (no bias)}) still beats the rule-based planner by $0.251$\,s ($[-0.336, -0.172]$\,s, $t=-6.01$), confirming that both M01+MPC rollout forecasting and personalisation contribute. With no clean laps all planners use the same default ($2.712$\,s), whereas with more than three clean laps the MPC error drops to $0.912$\,s against $1.404$\,s for the rule-based planner (Fig.~\ref{fig:planners}). No planner changed the difficulty during a competitive race, and no fairness violation occurred in any configuration. In adaptive training, MPC maintains a $0.387$\,s paired advantage over the rule-based planner ($[-0.475, -0.307]$\,s, $t=-9.01$, $p<10^{-4}$; $-0.197$\,s on held-out families and $-0.255$\,s without personalisation, $t=-6.72$) with 518 bounded updates.
+In competitive mode, paired comparisons across all $N=216$ weekends show that predictive MPC lowers pace-band error by $0.901$\,s against the fixed default (95\% CI $[-1.081, -0.728]$\,s, paired $t=-9.82$, permutation $p<10^{-4}$) and by $0.418$\,s against the rule-based planner ($[-0.512, -0.331]$\,s, $t=-8.98$, $p<10^{-4}$). That advantage widens to $-0.614$\,s on weekends with clean practice and holds at $-0.267$\,s ($[-0.394, -0.148]$\,s) across the two held-out bot families. Removing additive personalisation (\emph{MPC (no bias)}) still beats the rule-based planner by $0.251$\,s ($[-0.336, -0.172]$\,s, $t=-6.01$), confirming that both M01+MPC rollout forecasting and personalisation contribute. With no clean laps all planners use the same default ($2.712$\,s), whereas with more than three clean laps the MPC error drops to $0.912$\,s against $1.404$\,s for the rule-based planner (Fig.~\ref{fig:planners}). No planner changed the difficulty during a competitive race, and no fairness violation occurred in any configuration. In adaptive training, MPC maintains a $0.387$\,s paired advantage over the rule-based planner ($[-0.475, -0.307]$\,s, $t=-9.01$, $p<10^{-4}$; $-0.197$\,s on held-out families and $-0.255$\,s without personalisation, $t=-6.72$) with 518 bounded updates.
 
 \begin{figure}[t]
 \centering
@@ -326,10 +329,10 @@ The path-conflict check reduced resets from 52 to 8 over three races compared wi
   legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\tiny},
   tick label style={font=\scriptsize}, label style={font=\scriptsize},
   enlarge x limits=0.18, grid=major, grid style={gray!20}]
-\addplot[ybar, bar width=9pt, bar shift=-5pt, fill=blue!45] coordinates {
+\addplot[ybar, area legend, bar width=9pt, bar shift=-5pt, fill=blue!45] coordinates {
   (Baseline,9.7) (+Lattice,22.3) (+No swing-back,17.3) (+Path-conflict,2.7)
 };
-\addplot[ybar, bar width=9pt, bar shift=5pt, fill=orange!65] coordinates {
+\addplot[ybar, area legend, bar width=9pt, bar shift=5pt, fill=orange!65] coordinates {
   (Baseline,0.0) (+Lattice,5.7) (+No swing-back,3.3) (+Path-conflict,0.0)
 };
 \addplot[only marks, mark=*, mark size=1.6pt, color=black!80, bar shift=-5pt] coordinates {
@@ -364,7 +367,7 @@ An automated editor self-check runs the acceptance scenarios of the specificatio
 
 \paragraph{Uncertainty that is used.} Lakshminarayanan et al.~\cite{lakshminarayanan2017ensembles} reported that ensemble disagreement rises on out-of-distribution inputs. We observed the same effect for both small ensembles (factors 5.1 and 7.5 on held-out bot families), although each member has only 8\,562 (response model) and 12\,258 (M01) parameters. Here the disagreement is not only reported: it enters the MPC objective as a caution term and switches the tactical layer to its template fallback.
 
-\paragraph{Interaction-aware racecraft at game cost.} Interaction-aware planning is usually associated with expensive optimisation~\cite{schwarting2018planning}, and champion-level learned racecraft required large-scale RL~\cite{wurman2022gt}. Our results show that a much cheaper scheme, with eight discrete manoeuvres, five discrete responses and kinematic rollouts, already improves clean defence by 18 percentage points over a non-interactive lookahead, within a latency budget that allows 21 AI cars.
+\paragraph{Interaction-aware racecraft at game cost.} Interaction-aware planning is usually associated with expensive optimisation~\cite{schwarting2018planning}, and champion-level learned racecraft required large-scale RL~\cite{wurman2022gt}. Our results show that a much cheaper scheme, with eight discrete manoeuvres, five discrete responses and kinematic rollouts, already improves clean defence by 18 percentage points over a non-interactive lookahead within an analytical neural budget of 34.8\,M multiply--accumulates/s for 21 cars and 7.8\,ms p99 per decision in Python/ONNX; Unity full-grid frame-time profiling remains future work.
 
 \paragraph{Fair difficulty versus rubber-banding.} Hunicke~\cite{hunicke2005dda} noted that adjustments the player can detect may harm the experience. Rubber-banding is detectable because it violates the visible physics. Our design separates \emph{procedural fairness}---which is verifiable offline and in code via identical car-spec logs, zero post-lock writes and automated acceptance checks---from \emph{perceived fairness}, where the player sees the recommendation and chooses. Whether this transparency is perceived as fair and enjoyable by real players cannot be answered by simulation; to test it directly, our evaluation protocol reserves a separate opt-in human study (under explicit consent) collecting five-point Likert ratings for perceived fairness, challenge match, enjoyment, racecraft believability and cold-start clarity.
 
