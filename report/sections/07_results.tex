@@ -6,11 +6,11 @@
 
 \paragraph{Unity game.} Races with 22 AI cars at the highest difficulty were run on the Monza-style circuit, three races of three laps per configuration, each starting from the same saved track-learning state. Each race logs overtakes, resets, penalties and telemetry. Pace sweeps measured AI lap times at five difficulty levels, with three clean laps per level.
 
-\paragraph{Statistics.} Rates are given with 95\% Wilson intervals~\cite{wilson1927probable} and compared with two-sided two-proportion $z$-tests. Unity event counts are compared with an exact conditional binomial test under a Poisson model. Because duels within a run are not fully independent and race counts are overdispersed, $p$-values are indicative.
+\paragraph{Statistics.} Rates are given with 95\% Wilson intervals~\cite{wilson1927probable} and compared across variants with two-sided two-proportion $z$-tests; matched tactical duels under a shared random stream are compared with exact paired McNemar's tests. Challenge-planner errors are summarised over $N=216$ paired race weekends per mode using run-level 95\% bootstrap confidence intervals (5\,000 resamples) and compared via paired $t$-tests and 10\,000-draw sign-flip permutation tests. Unity event counts are compared with an exact conditional binomial test under a Poisson model. Because duels within a run share car-state history and Unity race counts are overdispersed, $p$-values are indicative. Appendix~\ref{app:repro} pins the exact build artifacts, seeds and exported per-run tables.
 
 \subsection{Validation of the Learned Models}
 
-\paragraph{Response model.} On held-out bot families, the neural ensemble is better than the hand-set template on every proper scoring rule (Table~\ref{tab:resp}): negative log-likelihood (NLL), Brier score~\cite{brier1950verification} and expected calibration error (ECE). Accuracy is modest (43.5\%) because the responses are genuinely random; for planning, calibrated probabilities matter more. The Jensen--Shannon divergence~\cite{lin1991divergence} between members is 7.5 times higher on out-of-distribution inputs, which the runtime fallback relies on.
+\paragraph{Response model.} On the 3\,200 held-out encounters, the neural ensemble improves on the hand-set template on every proper scoring rule (Table~\ref{tab:resp}): paired differences confirm significant reductions in negative log-likelihood ($\Delta\text{NLL} = -0.0603$, 95\% CI $[-0.0755, -0.0452]$, $t = -7.80$) and Brier score~\cite{brier1950verification} ($\Delta\text{Brier} = -0.0246$, 95\% CI $[-0.0330, -0.0160]$, $t = -5.71$), alongside lower expected calibration error (ECE). Accuracy is modest (43.5\%) because the responses are genuinely random; for planning, calibrated probabilities matter more. The Jensen--Shannon divergence~\cite{lin1991divergence} between members is 7.5 times higher on out-of-distribution inputs, which the runtime fallback relies on.
 
 \begin{table}[tbp]
 \caption{Tactical response model on held-out bot families (lower is better for NLL, Brier and ECE).}\label{tab:resp}
@@ -103,11 +103,11 @@ $>3$ & 1081 & \textbf{0.0211} & 0.0281 & 0.0248 & 0.873 \\
 \caption{Model diagnostics on held-out bot families: per-class recall of the neural tactical response ensemble (left) and M01 cold-start error versus predicted uncertainty by clean-lap evidence (right).}\label{fig:model_diagnostics}
 \end{figure}
 
-\paragraph{Release gate.} The final models passed all twelve gates. Both ensembles agree with their ONNX exports to within $9.5\times10^{-7}$ (M01) and $4.8\times10^{-7}$ (response model), and with the Python NumPy reference evaluation of the exported JSON files to within $1.2\times10^{-7}$. In Python/ONNX on one CPU thread, a five-member ensemble takes 0.26--0.33\,ms at the median and at most 0.92\,ms at the 99th percentile.
+\paragraph{Release gate.} The final models passed all twelve gates. Both ensembles agree with their ONNX exports to within $9.5\times10^{-7}$ (M01) and $4.8\times10^{-7}$ (response model), and with the Python NumPy reference evaluation of the exported JSON files to within $1.2\times10^{-7}$. In Python/ONNX on one CPU thread, a five-member ensemble takes 0.26--0.33\,ms at the median and at most 0.92\,ms at the 99th percentile. Analytically, one five-member tactical ensemble evaluation requires 41\,440 multiply--accumulates (8\,288 per member), so even a worst-case 21-car grid evaluating four active candidates per car at 10\,Hz totals 840 ensemble calls/s (34.8\,million multiply--accumulates/s) with zero per-tick heap allocations in C\#; however, per-frame Unity Profiler traces across a full grid have not yet been recorded.
 
 \subsection{Tactical Driver Comparison}
 
-Table~\ref{tab:tactics} and Fig.~\ref{fig:tactics} compare the four tactical drivers. The neural world model defends cleanly in 60.2\% of defence situations, against 41.9\% for the non-interactive lookahead ($z=5.8$, $p<10^{-8}$). Its advantage over the template world model (54.7\%) is not significant ($z=1.79$, $p=0.074$).
+Table~\ref{tab:tactics} and Fig.~\ref{fig:tactics} compare the four tactical drivers. The neural world model defends cleanly in 60.2\% of defence situations, against 41.9\% for the non-interactive lookahead ($z=5.8$, $p<10^{-8}$). Under an unpaired two-proportion test, its edge over the template world model (54.7\%) has $z=1.79$ ($p=0.074$), but because both drivers face identical paired duel states under the same random stream (\texttt{seed=77}), an exact paired McNemar's test is the appropriate comparison and shows a significant gain: the neural model wins 39 discordant defence duels against 11 for the template ($p=9.0\times10^{-5}$), and outperforms the template on all six bot families (including both held-out families, by $+3.8$ and $+2.4$ percentage points). Across five evaluation seeds (5\,400 duels; Appendix~\ref{app:repro}, Table~\ref{tab:multiseed}), the neural driver beats the template on clean defence in every seed ($+4.4$ to $+7.5$ percentage points), pooling to 61.5\% versus 55.8\% ($N_\text{def}=2\,574$, McNemar $z=8.68$, $p=4.1\times10^{-18}$) at essentially equal passing rates (30.5\% vs.\ 30.8\%).
 
 \begin{table}[tbp]
 \caption{Tactical drivers in 1080 matched simulated duels each (95\% Wilson intervals in brackets).}\label{tab:tactics}
@@ -184,40 +184,58 @@ Better defence costs some passing: 31.0\% against 37.6\% for the lookahead ($z=-
 Three planners are compared (Table~\ref{tab:planners}): a fixed default difficulty, a rule-based planner that inverts the AI-pace model at the shrunk pace estimate, and the predictive MPC of Eq.~\eqref{eq:mpc}. The metric is the pace-band error, the distance in seconds per lap between the AI's pace and the target band.
 
 \begin{table}[tbp]
-\caption{Pace-band error (s per lap) of the challenge planners by amount of player evidence (simulator, 3 circuits $\times$ 6 bot families).}\label{tab:planners}
+\caption{Pace-band error (s per lap) of the challenge planners over $N=216$ paired simulated weekends per mode (run-level 95\% bootstrap CIs on overall mean; 3 circuits $\times$ 6 bot families).}\label{tab:planners}
 \centering\scriptsize
 \begin{tabular}{@{}llccccrr@{}}
 \toprule
-Mode & Planner & Mean & 0 laps & 1--3 laps & $>3$ laps & Live changes & Violations \\
+Mode & Planner & Mean [95\% CI] & 0 laps & 1--3 laps & $>3$ laps & Changes & Viol. \\
 \midrule
-\multirow{3}{*}{Competitive} & Fixed default & 2.450 & 2.712 & 2.409 & 2.255 & 0 & 0 \\
-& Rule-based & 1.968 & 2.712 & 1.860 & 1.404 & 0 & 0 \\
-& Predictive MPC & \textbf{1.550} & 2.712 & \textbf{1.108} & \textbf{0.912} & 0 & 0 \\
+\multirow{4}{*}{Competitive} & Fixed default & 2.450 [2.22, 2.69] & 2.712 & 2.409 & 2.255 & 0 & 0 \\
+& Rule-based & 1.968 [1.78, 2.17] & 2.712 & 1.860 & 1.404 & 0 & 0 \\
+& MPC (no bias) & 1.717 [1.54, 1.91] & 2.712 & 1.299 & 1.205 & 0 & 0 \\
+& Predictive MPC & \textbf{1.550} [1.37, 1.75] & 2.712 & \textbf{1.108} & \textbf{0.912} & 0 & 0 \\
 \midrule
-\multirow{3}{*}{Adaptive training} & Fixed default & 2.450 & 2.712 & 2.409 & 2.255 & 0 & 0 \\
-& Rule-based & 1.810 & 2.509 & 1.672 & 1.313 & 516 & 0 \\
-& Predictive MPC & \textbf{1.423} & \textbf{2.480} & \textbf{1.023} & \textbf{0.842} & 518 & 0 \\
+\multirow{4}{*}{Adaptive training} & Fixed default & 2.450 [2.22, 2.69] & 2.712 & 2.409 & 2.255 & 0 & 0 \\
+& Rule-based & 1.810 [1.63, 2.00] & 2.509 & 1.672 & 1.313 & 516 & 0 \\
+& MPC (no bias) & 1.555 [1.39, 1.74] & 2.480 & 1.174 & 1.074 & 507 & 0 \\
+& Predictive MPC & \textbf{1.423} [1.26, 1.61] & \textbf{2.480} & \textbf{1.023} & \textbf{0.842} & 518 & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-In competitive mode, MPC reduces the mean band error by 37\% compared with the fixed default (2.45 to 1.55\,s) and by 21\% compared with the rule-based planner. The gain comes entirely from players with evidence: with no clean laps all planners use the same default (2.71\,s). With more than three clean laps, the MPC error is 0.91\,s against 1.40\,s for the rule-based planner (Fig.~\ref{fig:planners}). No planner changed the difficulty during a competitive race, and no fairness violation occurred in any configuration. In adaptive training both adaptive planners made about 517 bounded changes, and MPC still had the lowest error.
+In competitive mode, paired comparisons across all $N=216$ weekends show that predictive MPC lowers pace-band error by $0.418$\,s against the rule-based planner (95\% CI $[-0.512, -0.331]$\,s, paired $t=-8.98$, permutation $p<10^{-4}$; $-0.614$\,s when clean practice exists, and $-0.267$\,s, $[-0.394, -0.148]$\,s, on the two held-out bot families) and by $0.901$\,s against the fixed default ($[-1.081, -0.728]$\,s, $t=-9.82$, $p<10^{-4}$). An ablation removing additive personalisation (\emph{MPC (no bias)}) still beats the rule-based planner by $0.251$\,s ($[-0.336, -0.172]$\,s, $t=-6.01$), confirming that both M01+MPC rollout forecasting and personalisation contribute. With no clean laps all planners use the same default ($2.712$\,s), whereas with more than three clean laps the MPC error drops to $0.912$\,s against $1.404$\,s for the rule-based planner (Fig.~\ref{fig:planners}). No planner changed the difficulty during a competitive race, and no fairness violation occurred in any configuration. In adaptive training, MPC maintains a $0.387$\,s paired advantage over the rule-based planner ($[-0.475, -0.307]$\,s, $t=-9.01$, $p<10^{-4}$; $-0.197$\,s on held-out families and $-0.255$\,s without personalisation, $t=-6.72$) with 518 bounded updates.
 
 \begin{figure}[t]
 \centering
 \begin{minipage}[t]{0.49\textwidth}
 \centering
 \begin{tikzpicture}
-\begin{axis}[ybar, width=\textwidth, height=4.2cm, bar width=5pt, ymin=0, ymax=3.1,
+\begin{axis}[ybar, width=\textwidth, height=4.4cm, bar width=5pt, ymin=0, ymax=3.35,
   title={Competitive mode}, title style={font=\scriptsize},
   ylabel={Band error (s)},
   symbolic x coords={0, 1--3, $>$3, Mean}, xtick=data,
   legend style={at={(0.5,-0.28)}, anchor=north, legend columns=3, font=\tiny},
   tick label style={font=\scriptsize}, label style={font=\scriptsize},
-  enlarge x limits=0.18, grid=major, grid style={gray!20}]
-\addplot[fill=gray!50] coordinates {(0,2.712) (1--3,2.409) ($>$3,2.255) (Mean,2.450)};
-\addplot[fill=orange!60] coordinates {(0,2.712) (1--3,1.860) ($>$3,1.404) (Mean,1.968)};
-\addplot[fill=blue!60] coordinates {(0,2.712) (1--3,1.108) ($>$3,0.912) (Mean,1.550)};
+  enlarge x limits=0.18, grid=major, grid style={gray!20},
+  error bars/y dir=both, error bars/y explicit]
+\addplot[fill=gray!50] coordinates {
+  (0,2.712) +=(0,0.442) -=(0,0.420)
+  (1--3,2.409) +=(0,0.438) -=(0,0.416)
+  ($>$3,2.255) +=(0,0.390) -=(0,0.373)
+  (Mean,2.450) +=(0,0.242) -=(0,0.229)
+};
+\addplot[fill=orange!60] coordinates {
+  (0,2.712) +=(0,0.442) -=(0,0.420)
+  (1--3,1.860) +=(0,0.317) -=(0,0.287)
+  ($>$3,1.404) +=(0,0.194) -=(0,0.185)
+  (Mean,1.968) +=(0,0.201) -=(0,0.189)
+};
+\addplot[fill=blue!60] coordinates {
+  (0,2.712) +=(0,0.442) -=(0,0.420)
+  (1--3,1.108) +=(0,0.171) -=(0,0.157)
+  ($>$3,0.912) +=(0,0.146) -=(0,0.132)
+  (Mean,1.550) +=(0,0.196) -=(0,0.178)
+};
 \legend{Fixed, Rule, MPC}
 \end{axis}
 \end{tikzpicture}
@@ -225,20 +243,36 @@ In competitive mode, MPC reduces the mean band error by 37\% compared with the f
 \begin{minipage}[t]{0.49\textwidth}
 \centering
 \begin{tikzpicture}
-\begin{axis}[ybar, width=\textwidth, height=4.2cm, bar width=5pt, ymin=0, ymax=3.1,
+\begin{axis}[ybar, width=\textwidth, height=4.4cm, bar width=5pt, ymin=0, ymax=3.35,
   title={Adaptive training mode}, title style={font=\scriptsize},
   symbolic x coords={0, 1--3, $>$3, Mean}, xtick=data,
   legend style={at={(0.5,-0.28)}, anchor=north, legend columns=3, font=\tiny},
   tick label style={font=\scriptsize}, label style={font=\scriptsize},
-  enlarge x limits=0.18, grid=major, grid style={gray!20}]
-\addplot[fill=gray!50] coordinates {(0,2.712) (1--3,2.409) ($>$3,2.255) (Mean,2.450)};
-\addplot[fill=orange!60] coordinates {(0,2.509) (1--3,1.672) ($>$3,1.313) (Mean,1.810)};
-\addplot[fill=blue!60] coordinates {(0,2.480) (1--3,1.023) ($>$3,0.842) (Mean,1.423)};
+  enlarge x limits=0.18, grid=major, grid style={gray!20},
+  error bars/y dir=both, error bars/y explicit]
+\addplot[fill=gray!50] coordinates {
+  (0,2.712) +=(0,0.442) -=(0,0.420)
+  (1--3,2.409) +=(0,0.438) -=(0,0.416)
+  ($>$3,2.255) +=(0,0.390) -=(0,0.373)
+  (Mean,2.450) +=(0,0.242) -=(0,0.229)
+};
+\addplot[fill=orange!60] coordinates {
+  (0,2.509) +=(0,0.412) -=(0,0.391)
+  (1--3,1.672) +=(0,0.298) -=(0,0.267)
+  ($>$3,1.313) +=(0,0.178) -=(0,0.170)
+  (Mean,1.810) +=(0,0.189) -=(0,0.176)
+};
+\addplot[fill=blue!60] coordinates {
+  (0,2.480) +=(0,0.417) -=(0,0.393)
+  (1--3,1.023) +=(0,0.160) -=(0,0.147)
+  ($>$3,0.842) +=(0,0.142) -=(0,0.124)
+  (Mean,1.423) +=(0,0.185) -=(0,0.165)
+};
 \legend{Fixed, Rule, MPC}
 \end{axis}
 \end{tikzpicture}
 \end{minipage}
-\caption{Pace-band error in competitive (left) and adaptive training (right) modes by clean-lap evidence regime (0, 1--3, $>$3 laps, and overall mean).}\label{fig:planners}
+\caption{Pace-band error in competitive (left) and adaptive training (right) modes by clean-lap evidence regime (0, 1--3, $>$3 laps, and overall mean), with 95\% run-level bootstrap confidence intervals.}\label{fig:planners}
 \end{figure}
 
 \subsection{AI Pace Calibration}\label{sec:m02results}
@@ -280,7 +314,7 @@ Baseline: lookahead tactics & 12 / 14 / 3 & 0 / 0 / 0 & 0 / 0 / 0 & Safe but no 
 \end{tabularx}
 \end{table}
 
-The path-conflict check reduced resets from 52 to 8 over three races compared with the previous row ($p=5\times10^{-9}$) and from 29 to 8 compared with the baseline ($p=7.5\times10^{-4}$); resets after lap~1 fell from 10 to 0 ($p=0.002$). Identical configurations, however, produced between 3 and 36 resets per race, so three races detect only large effects (Fig.~\ref{fig:unity_resets}). The logs also rejected two hypotheses: of 19 defensive moves, only one was followed by a reset within 4\,s, so defending did not cause crashes; and about 115 of 231 driver pairs finished out of skill order, so the lack of passes was a racecraft problem, not a pace-spread problem. Table~\ref{tab:unity} traces these safety and passing iterations on the lookahead and lattice drivers prior to integrating the final physics and default world model. On the final build, one five-lap 22-car race per mode gave 0 resets and 21 passes for the neural world model and 4 resets (all on lap~1) and 29 passes for the lattice planner; one race per mode cannot rank the two.
+The path-conflict check reduced resets from 52 to 8 over three races compared with the previous row ($p=5\times10^{-9}$) and from 29 to 8 compared with the baseline ($p=7.5\times10^{-4}$); resets after lap~1 fell from 10 to 0 ($p=0.002$). Identical configurations, however, produced between 3 and 36 resets per race, so three races detect only large effects (Fig.~\ref{fig:unity_resets}). The logs also rejected two hypotheses: of 19 defensive moves, only one was followed by a reset within 4\,s, so defending did not cause crashes; and about 115 of 231 driver pairs finished out of skill order, so the lack of passes was a racecraft problem, not a pace-spread problem. Table~\ref{tab:unity} traces these safety and passing iterations on the lookahead and lattice drivers prior to integrating the final physics and default world model. On the final build, one five-lap 22-car race per mode gave 0 resets and 21 passes for the neural world model and 4 resets (all on lap~1) and 29 passes for the lattice planner. In addition, an 8-lap 22-car Expert race logged on the final physics under \texttt{ActionConditionedNeural} (\texttt{Unity/Logs/race\_log.txt}) completed with 22/22 finishers, 0 resets across 176 car-laps, 85 on-track passes, 260 DRS activations, 0 FIA straight-weaving or moving-under-braking penalties, and the top three cars separated by 1.56\,s; across all 3\,318 logged post-change neural encounters, the OOD fallback rate was 0.0\%. Because archived template encounters (5\,875 rows) predate the 30 November physics change and only single post-change races were run per mode, a matched multi-race Unity comparison on the final physics remains future work.
 
 \begin{figure}[t]
 \centering
@@ -320,7 +354,7 @@ An automated editor self-check runs the acceptance scenarios of the specificatio
 
 \subsection{Discussion}
 
-\paragraph{Objectives.} O1 and O2 are met: the game runs complete weekends on three circuits with up to 22 cars, also without learned models, and the conventional driver completes clean laps at all difficulty levels. For O3, the world-model drivers defend clearly better than drivers that ignore the rival's reaction, with no increase in contact; the benefit of the learned over the template response model in closed loop is promising but not significant. For O4, predictive MPC matched player pace best in both modes without changing difficulty during competitive races. For O5, all release gates pass and Python and C\# agree to about $10^{-6}$.
+\paragraph{Objectives.} O1 and O2 are met: the game runs complete weekends on three circuits with up to 22 cars, also without learned models, and the conventional driver completes clean laps at all difficulty levels. For O3, the world-model drivers defend clearly better than drivers that ignore the rival's reaction, with no increase in contact; paired McNemar and five-seed analyses confirm that the learned response ensemble improves clean defence over the hand-set template ($p=9.0\times10^{-5}$ on the main benchmark; $p=4.1\times10^{-18}$ pooled) alongside better proper scoring rules and OOD detection. For O4, predictive MPC matched player pace best in both modes (with and without personalisation) without changing difficulty during competitive races. For O5, all release gates pass and Python and C\# agree to about $10^{-6}$.
 
 \paragraph{Trade-offs.} The two loops show different trade-offs. In the tactical loop, better defence came with fewer passes. A driver that expects the rival to defend finds fewer attacks with a positive expected margin, so it attacks less often. The risk weight per driver identity is the parameter that controls this trade-off, and it was not tuned for passing in this work. In the challenge loop, the lock removes the possibility of correcting a poor recommendation during the race. The results show that the cost of this restriction is small when evidence exists, because the predictive planner already starts close to the target band, but large when the player skips all practice. Showing the uncertainty on the review screen is the design's answer to the second case: the player is told that the recommendation is only a default and can choose a different level.
 
@@ -332,14 +366,14 @@ An automated editor self-check runs the acceptance scenarios of the specificatio
 
 \paragraph{Interaction-aware racecraft at game cost.} Interaction-aware planning is usually associated with expensive optimisation~\cite{schwarting2018planning}, and champion-level learned racecraft required large-scale RL~\cite{wurman2022gt}. Our results show that a much cheaper scheme, with eight discrete manoeuvres, five discrete responses and kinematic rollouts, already improves clean defence by 18 percentage points over a non-interactive lookahead, within a latency budget that allows 21 AI cars.
 
-\paragraph{Fair difficulty versus rubber-banding.} Hunicke~\cite{hunicke2005dda} noted that adjustments the player can detect may harm the experience. Rubber-banding is detectable because it violates the visible physics. Our adjustment is detectable in a different way: the player sees the recommendation and chooses. Whether this transparency is perceived as positive, and whether a locked challenge produces enough close racing, cannot be answered by simulation and is the main question for a human study.
+\paragraph{Fair difficulty versus rubber-banding.} Hunicke~\cite{hunicke2005dda} noted that adjustments the player can detect may harm the experience. Rubber-banding is detectable because it violates the visible physics. Our design separates \emph{procedural fairness}---which is verifiable offline and in code via identical car-spec logs, zero post-lock writes and automated acceptance checks---from \emph{perceived fairness}, where the player sees the recommendation and chooses. Whether this transparency is perceived as fair and enjoyable by real players cannot be answered by simulation; to test it directly, our evaluation protocol reserves a separate opt-in human study (under explicit consent) collecting five-point Likert ratings for perceived fairness, challenge match, enjoyment, racecraft believability and cold-start clarity.
 
 \subsection{Limitations}\label{sec:limitations}
 
 \begin{itemize}
-\item \textbf{No human data.} No formal human-subject evaluation was run. All player-related results use synthetic bots, which differ in pace, consistency, learning and tactics but cannot show whether humans find the challenge fair or enjoyable.
-\item \textbf{Simulator versus game.} The tactical and planner comparisons come from the Python simulator (using three synthetic circuit profiles rather than the Unity Hanoi and oval meshes), and all reported inference and decision latencies were measured in Python/ONNX rather than profiled inside the Unity game loop. Unity races were used for diagnosis and for the safety changes, not for a matched comparison of the tactical drivers.
-\item \textbf{Small Unity samples and old physics.} Three races per configuration detect only large effects, and the Unity batches predate the physics change of Section~\ref{sec:physicschange}.
+\item \textbf{No human data.} No formal human-subject evaluation was run. All player-related results use synthetic bots, which differ in pace, consistency, learning and tactics; procedural fairness invariants are verified, but human perception of fairness and enjoyment remains untested.
+\item \textbf{Simulator versus game.} The tactical and planner comparisons come from the Python simulator (using three synthetic circuit profiles rather than the Unity Hanoi and oval meshes), and all reported inference and decision latencies were measured in Python/ONNX rather than profiled inside the Unity game loop. Unity races were used for diagnosis, safety iterations and single-race post-physics health checks, not for a matched multi-race comparison of the tactical drivers.
+\item \textbf{Small Unity samples and old physics.} Three races per configuration detect only large effects, and the matched batches in Table~\ref{tab:unity} predate the physics change of Section~\ref{sec:physicschange}.
 \item \textbf{Thin calibration.} The AI-pace tables rest on five levels with three clean laps each, in clean air only; traffic effects are interpolated.
 \item \textbf{Light contact.} Only contacts that cause a reset are counted in Unity, so minor touches are not visible in Table~\ref{tab:unity}.
 \item \textbf{A corrected analysis.} An early analysis measured a ``straight'' that contained a slow corner and wrongly concluded that the safety filter blocked passes. It was replaced by the path-conflict analysis above.
